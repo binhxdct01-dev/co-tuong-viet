@@ -1,9 +1,10 @@
-const CACHE_NAME = "cotuong-viet-v1";
+const CACHE_NAME = "cotuong-viet-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./xiangqi-rules.js",
+  "./lessons.js",
   "./ai-worker.js",
   "./app.js",
   "./manifest.json",
