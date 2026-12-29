@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173d32">
+
+  <title>Cờ Tướng Việt</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <main class="container">
+
+    <header>
+      <h1>♟ CỜ TƯỚNG VIỆT</h1>
+      <p>Học cờ · Chơi cờ · Phân tích cờ thế</p>
+    </header>
+
+    <nav class="menu">
+      <button onclick="setMode('human')">
+        Hai người chơi
+      </button>
+
+      <button onclick="setMode('computer')">
+        Đấu với máy
+      </button>
+
+      <button onclick="setMode('lesson')">
+        Học chơi cờ
+      </button>
+
+      <button onclick="setMode('analysis')">
+        Cờ thế
+      </button>
+    </nav>
+
+    <section class="game-card">
+
+      <h2 id="modeTitle">Hai người chơi</h2>
+
+      <div class="status" id="status">
+        Quân Đỏ đi trước
+      </div>
+
+      <div class="board" id="board"></div>
+
+      <div class="controls">
+        <button onclick="newGame()">Chơi lại</button>
+        <button onclick="undoMove()">Đi lại</button>
+        <button onclick="flipBoard()">Đảo bàn cờ</button>
+      </div>
+
+    </section>
+
+    <section class="info">
+      <h3>Hướng dẫn</h3>
+
+      <p>
+        Chọn một quân cờ. Những vị trí hợp lệ sẽ
+        được đánh dấu màu xanh. Chạm vào vị trí
+        muốn di chuyển quân.
+      </p>
+
+      <p id="message"></p>
+    </section>
+
+  </main>
+
+  <script src="app.js"></script>
+
+</body>
+</html>
