@@ -49,7 +49,7 @@ header p { margin: 0; font-size: 13px; opacity: 0.85; }
   color: #fff;
 }
 
-.puzzle-bar {
+.puzzle-bar, .lesson-bar {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -85,6 +85,59 @@ header p { margin: 0; font-size: 13px; opacity: 0.85; }
   cursor: pointer;
 }
 .puzzle-row select:hover, .puzzle-row button:hover { background: #2c6a57; }
+
+.lesson-top {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.lesson-top select {
+  flex: 1;
+  min-width: 210px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  border: 1px solid #3c6e5f;
+  background: #225344;
+  color: #fff;
+  font-weight: 600;
+}
+.lesson-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #225344;
+  color: #ffd56b;
+  font-weight: 700;
+  font-size: 12px;
+}
+.lesson-guide {
+  margin: 0;
+  line-height: 1.45;
+  color: #e6f4ee;
+}
+.lesson-quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255,255,255,0.12);
+}
+.lesson-quiz-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lesson-quiz button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #3c6e5f;
+  background: #225344;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lesson-quiz button:hover { background: #2c6a57; }
 
 .game-card, .info {
   background: #1e4b3e;
