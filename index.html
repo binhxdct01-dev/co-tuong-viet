@@ -94,6 +94,15 @@
         </div>
       </div>
 
+      <div class="lesson-bar" id="lessonBar" style="display:none;">
+        <div class="lesson-top">
+          <select id="lessonSelect" onchange="selectLesson(this.value)"></select>
+          <span id="lessonProgress" class="lesson-badge">0/12 hoàn thành</span>
+        </div>
+        <p id="lessonGuide" class="lesson-guide"></p>
+        <div class="lesson-quiz" id="lessonQuiz"></div>
+      </div>
+
       <div class="board-wrap">
         <div class="board" id="board"></div>
       </div>
@@ -116,6 +125,7 @@
   </main>
 
   <script src="xiangqi-rules.js"></script>
+  <script src="lessons.js"></script>
   <script src="ai-worker.js"></script>
   <script src="app.js"></script>
   <script>
