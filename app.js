@@ -1,422 +1,321 @@
-const initialBoard = [
-  ["r","h","e","a","k","a","e","h","r"],
-  [".",".",".",".",".",".",".",".","."],
-  [".","c",".",".",".",".",".","c","."],
-  ["p",".","p",".","p",".","p",".","p"],
-  [".",".",".",".",".",".",".",".","."],
-  [".",".",".",".",".",".",".",".","."],
-  ["P",".","P",".","P",".","P",".","P"],
-  [".","C",".",".",".",".",".","C","."],
-  [".",".",".",".",".",".",".",".","."],
-  ["R","H","E","A","K","A","E","H","R"]
+const PIECE_NAMES = {
+  rK: "帥", rA: "仕", rE: "相", rH: "傌", rR: "俥", rC: "炮", rP: "兵",
+  bK: "將", bA: "士", bE: "象", bH: "馬", bR: "車", bC: "砲", bP: "卒"
+};
+
+const INITIAL_BOARD = [
+  ["bR","bH","bE","bA","bK","bA","bE","bH","bR"],
+  [null,null,null,null,null,null,null,null,null],
+  [null,"bC",null,null,null,null,null,"bC",null],
+  ["bP",null,"bP",null,"bP",null,"bP",null,"bP"],
+  [null,null,null,null,null,null,null,null,null],
+  [null,null,null,null,null,null,null,null,null],
+  ["rP",null,"rP",null,"rP",null,"rP",null,"rP"],
+  [null,"rC",null,null,null,null,null,"rC",null],
+  [null,null,null,null,null,null,null,null,null],
+  ["rR","rH","rE","rA","rK","rA","rE","rH","rR"]
 ];
 
-let board = [];
+const SAVE_KEY = "cotuong_viet_save_v1";
+const SETTINGS_KEY = "cotuong_viet_settings_v1";
+
+let boardState = [];
+let turn = "r";
 let selected = null;
-let turn = "red";
-let history = [];
 let flipped = false;
+let historyStack = [];
+let capturedByRed = [];
+let capturedByBlack = [];
 let gameOver = false;
 let currentMode = "human";
 
-const symbols = {
-  R:"俥", H:"傌", E:"相", A:"仕",
-  K:"帥", C:"炮", P:"兵",
+let aiWorker = null;
+let aiThinking = false;
+let pendingRequestType = null; // "ai" | "hint"
+let suggestedMove = null;
 
-  r:"車", h:"馬", e:"象", a:"士",
-  k:"將", c:"砲", p:"卒"
-};
-
-function cloneBoard() {
-  return board.map(row => [...row]);
+function cloneBoard(b) {
+  return b.map(row => row.slice());
 }
 
-function getColor(piece) {
-  if (piece === ".") return null;
-  return piece === piece.toUpperCase()
-    ? "red"
-    : "black";
+function getPlayerSide() {
+  const el = document.getElementById("playerSide");
+  return el ? el.value : "r";
 }
 
-function opponent(color) {
-  return color === "red" ? "black" : "red";
+function saveSettings() {
+  const level = document.getElementById("aiLevel")?.value || "2";
+  const playerSide = getPlayerSide();
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ level, playerSide }));
 }
 
-function inside(x, y) {
-  return x >= 0 && x < 9 && y >= 0 && y < 10;
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (s.level && document.getElementById("aiLevel")) document.getElementById("aiLevel").value = s.level;
+    if (s.playerSide && document.getElementById("playerSide")) document.getElementById("playerSide").value = s.playerSide;
+  } catch (_) {}
 }
 
-function palace(x, y, color) {
-  return x >= 3 && x <= 5 &&
-    (color === "red"
-      ? y >= 7 && y <= 9
-      : y >= 0 && y <= 2);
-}
+function ensureWorker() {
+  if (aiWorker || typeof Worker === "undefined") return;
+  aiWorker = new Worker("ai-worker.js");
+  aiWorker.onmessage = (e) => {
+    const type = pendingRequestType;
+    pendingRequestType = null;
+    aiThinking = false;
 
-function countBetween(x1, y1, x2, y2) {
-  let count = 0;
-
-  if (x1 === x2) {
-    for (
-      let y = Math.min(y1, y2) + 1;
-      y < Math.max(y1, y2);
-      y++
-    ) {
-      if (board[y][x1] !== ".") count++;
-    }
-  } else if (y1 === y2) {
-    for (
-      let x = Math.min(x1, x2) + 1;
-      x < Math.max(x1, x2);
-      x++
-    ) {
-      if (board[y1][x] !== ".") count++;
-    }
-  }
-
-  return count;
-}
-
-function rawMove(x1, y1, x2, y2) {
-  if (!inside(x2, y2)) return false;
-  if (x1 === x2 && y1 === y2) return false;
-
-  const piece = board[y1][x1];
-  const target = board[y2][x2];
-
-  if (piece === ".") return false;
-
-  const color = getColor(piece);
-
-  if (getColor(target) === color) {
-    return false;
-  }
-
-  const type = piece.toLowerCase();
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-
-  switch (type) {
-
-    // Xe
-    case "r":
-      return (
-        (dx === 0 || dy === 0) &&
-        countBetween(x1,y1,x2,y2) === 0
-      );
-
-    // Pháo
-    case "c": {
-      if (dx !== 0 && dy !== 0) return false;
-
-      const count = countBetween(
-        x1,y1,x2,y2
-      );
-
-      return target === "."
-        ? count === 0
-        : count === 1;
+    const m = e.data && e.data.move;
+    if (!m) {
+      renderBoard();
+      return;
     }
 
-    // Mã
-    case "h":
-      if (ax === 2 && ay === 1) {
-        return board[y1][x1 + dx / 2] === ".";
-      }
-
-      if (ax === 1 && ay === 2) {
-        return board[y1 + dy / 2][x1] === ".";
-      }
-
-      return false;
-
-    // Tượng
-    case "e":
-      if (ax !== 2 || ay !== 2) return false;
-
-      if (color === "red" && y2 < 5) return false;
-      if (color === "black" && y2 > 4) return false;
-
-      return board[y1 + dy/2][x1 + dx/2] === ".";
-
-    // Sĩ
-    case "a":
-      return ax === 1 &&
-             ay === 1 &&
-             palace(x2,y2,color);
-
-    // Tướng
-    case "k":
-      return ax + ay === 1 &&
-             palace(x2,y2,color);
-
-    // Tốt
-    case "p": {
-      const forward = color === "red" ? -1 : 1;
-
-      if (dx === 0 && dy === forward) {
-        return true;
-      }
-
-      const crossed = color === "red"
-        ? y1 <= 4
-        : y1 >= 5;
-
-      return crossed && ay === 0 && ax === 1;
+    if (type === "hint") {
+      suggestedMove = m;
+      document.getElementById("message").textContent =
+        `Gợi ý: (${m.fr + 1},${m.fc + 1}) → (${m.tr + 1},${m.tc + 1}) (điểm ${e.data.score ?? 0})`;
+      renderBoard();
+      return;
     }
-  }
 
-  return false;
-}
-
-function findKing(color) {
-  const king = color === "red" ? "K" : "k";
-
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 9; x++) {
-      if (board[y][x] === king) {
-        return {x,y};
-      }
+    if (currentMode === "computer" && !gameOver) {
+      executeMove(m.fr, m.fc, m.tr, m.tc);
     }
-  }
-
-  return null;
+  };
+  aiWorker.onerror = () => {
+    pendingRequestType = null;
+    aiThinking = false;
+    document.getElementById("message").textContent = "Lỗi Web Worker AI. Kiểm tra lại ai-worker.js.";
+  };
 }
 
-function kingsFacing() {
-  const red = findKing("red");
-  const black = findKing("black");
+function maybeTriggerAI() {
+  if (currentMode !== "computer" || gameOver || aiThinking) return;
+  const aiSide = getPlayerSide() === "r" ? "b" : "r";
+  if (turn !== aiSide) return;
 
-  if (!red || !black) return false;
+  ensureWorker();
+  if (!aiWorker) return;
 
-  return red.x === black.x &&
-    countBetween(
-      red.x,red.y,black.x,black.y
-    ) === 0;
-}
-
-function isCheck(color) {
-  const king = findKing(color);
-
-  if (!king) return true;
-
-  if (kingsFacing()) return true;
-
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 9; x++) {
-      const piece = board[y][x];
-
-      if (
-        piece !== "." &&
-        getColor(piece) !== color &&
-        rawMove(x,y,king.x,king.y)
-      ) {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
-function isValidMove(x1,y1,x2,y2) {
-  if (!rawMove(x1,y1,x2,y2)) {
-    return false;
-  }
-
-  const piece = board[y1][x1];
-  const target = board[y2][x2];
-  const color = getColor(piece);
-
-  board[y2][x2] = piece;
-  board[y1][x1] = ".";
-
-  const valid = !isCheck(color);
-
-  board[y1][x1] = piece;
-  board[y2][x2] = target;
-
-  return valid;
-}
-
-function getLegalMoves(x,y) {
-  const moves = [];
-
-  for (let y2 = 0; y2 < 10; y2++) {
-    for (let x2 = 0; x2 < 9; x2++) {
-      if (isValidMove(x,y,x2,y2)) {
-        moves.push({x:x2,y:y2});
-      }
-    }
-  }
-
-  return moves;
-}
-
-function hasLegalMoves(color) {
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 9; x++) {
-      if (
-        getColor(board[y][x]) === color &&
-        getLegalMoves(x,y).length > 0
-      ) {
-        return true;
-      }
-    }
-  }
-
-  return false;
-}
-
-function movePiece(x1,y1,x2,y2) {
-  history.push({
-    board:cloneBoard(),
-    turn:turn,
-    gameOver:gameOver
+  aiThinking = true;
+  pendingRequestType = "ai";
+  document.getElementById("status").textContent = "Máy đang suy nghĩ...";
+  const level = Number(document.getElementById("aiLevel")?.value || 2);
+  aiWorker.postMessage({
+    board: cloneBoard(boardState),
+    aiSide,
+    level,
+    hintOnly: false
   });
-
-  board[y2][x2] = board[y1][x1];
-  board[y1][x1] = ".";
-
-  selected = null;
-  turn = opponent(turn);
-
-  const checked = isCheck(turn);
-  const canMove = hasLegalMoves(turn);
-
-  if (!canMove) {
-    gameOver = true;
-
-    const winner = turn === "red"
-      ? "Đen"
-      : "Đỏ";
-
-    document.getElementById("status").textContent =
-      checked
-        ? `CHIẾU BÍ! Quân ${winner} thắng`
-        : `HẾT NƯỚC ĐI! Quân ${winner} thắng`;
-
-  } else {
-    document.getElementById("status").textContent =
-      `Đến lượt quân ${turn === "red" ? "Đỏ" : "Đen"}` +
-      (checked ? " — ĐANG BỊ CHIẾU!" : "");
-  }
-
-  renderBoard();
 }
 
-function handleCell(x,y) {
-  if (gameOver) return;
+function requestHint() {
+  if (gameOver || aiThinking) return;
+  ensureWorker();
+  if (!aiWorker) return;
 
-  if (currentMode !== "human") {
-    document.getElementById("message").textContent =
-      "Chế độ này sẽ được hoàn thiện ở bước tiếp theo.";
-    return;
+  aiThinking = true;
+  pendingRequestType = "hint";
+  const level = Number(document.getElementById("aiLevel")?.value || 4);
+  aiWorker.postMessage({
+    board: cloneBoard(boardState),
+    aiSide: turn,
+    level,
+    hintOnly: true
+  });
+}
+
+function buildBoardSvg() {
+  let lines = "";
+  for (let r = 0; r < 10; r++) {
+    const y = 5 + r * 10;
+    lines += `<line x1="5" y1="${y}" x2="85" y2="${y}" stroke="#5c3a16" stroke-width="${r === 0 || r === 9 ? 0.9 : 0.55}" />`;
   }
-
-  const piece = board[y][x];
-
-  if (
-    selected &&
-    isValidMove(selected.x,selected.y,x,y)
-  ) {
-    movePiece(selected.x,selected.y,x,y);
-    return;
+  for (let c = 0; c < 9; c++) {
+    const x = 5 + c * 10;
+    if (c === 0 || c === 8) {
+      lines += `<line x1="${x}" y1="5" x2="${x}" y2="95" stroke="#5c3a16" stroke-width="0.9" />`;
+    } else {
+      lines += `<line x1="${x}" y1="5" x2="${x}" y2="45" stroke="#5c3a16" stroke-width="0.55" />`;
+      lines += `<line x1="${x}" y1="55" x2="${x}" y2="95" stroke="#5c3a16" stroke-width="0.55" />`;
+    }
   }
+  lines += `<line x1="35" y1="5" x2="55" y2="25" stroke="#5c3a16" stroke-width="0.55" />`;
+  lines += `<line x1="55" y1="5" x2="35" y2="25" stroke="#5c3a16" stroke-width="0.55" />`;
+  lines += `<line x1="35" y1="75" x2="55" y2="95" stroke="#5c3a16" stroke-width="0.55" />`;
+  lines += `<line x1="55" y1="75" x2="35" y2="95" stroke="#5c3a16" stroke-width="0.55" />`;
 
-  if (getColor(piece) === turn) {
-    selected = {x,y};
-  } else {
-    selected = null;
-  }
-
-  renderBoard();
+  const riverText = `
+    <text x="25" y="51.8" font-size="5" fill="#5c3a16" text-anchor="middle" font-family="serif">楚 河</text>
+    <text x="65" y="51.8" font-size="5" fill="#5c3a16" text-anchor="middle" font-family="serif">漢 界</text>
+  `;
+  return `<svg class="board-grid-svg" viewBox="0 0 90 100" preserveAspectRatio="none">${lines}${riverText}</svg>`;
 }
 
 function renderBoard() {
-  const element = document.getElementById("board");
+  const boardEl = document.getElementById("board");
+  boardEl.innerHTML = buildBoardSvg();
 
-  element.innerHTML = "";
+  const piecesLayer = document.createElement("div");
+  piecesLayer.className = "board-pieces";
 
-  const moves = selected
-    ? getLegalMoves(selected.x,selected.y)
+  const legalMoves = selected
+    ? XiangqiRules.getLegalMoves(boardState, selected.r, selected.c)
     : [];
+  const moveMap = new Set(legalMoves.map(m => `${m.r},${m.c}`));
 
-  for (let row = 0; row < 10; row++) {
-    for (let col = 0; col < 9; col++) {
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const displayR = flipped ? 9 - r : r;
+      const displayC = flipped ? 8 - c : c;
 
-      const x = flipped ? 8-col : col;
-      const y = flipped ? 9-row : row;
+      const pt = document.createElement("div");
+      pt.className = "point";
+      pt.style.left = `${((5 + displayC * 10) / 90) * 100}%`;
+      pt.style.top = `${((5 + displayR * 10) / 100) * 100}%`;
 
-      const cell = document.createElement("button");
+      if (selected && selected.r === r && selected.c === c) pt.classList.add("selected");
+      if (suggestedMove && suggestedMove.fr === r && suggestedMove.fc === c) pt.classList.add("hint-from");
+      if (suggestedMove && suggestedMove.tr === r && suggestedMove.tc === c) pt.classList.add("hint-to");
 
-      cell.className = "cell";
-
-      const piece = board[y][x];
-
-      if (piece !== ".") {
-        const span = document.createElement("span");
-
-        span.className =
-          "piece " + getColor(piece);
-
-        span.textContent = symbols[piece];
-
-        if (
-          selected &&
-          selected.x === x &&
-          selected.y === y
-        ) {
-          span.classList.add("selected");
-        }
-
-        cell.appendChild(span);
+      const code = boardState[r][c];
+      if (code) {
+        pt.classList.add("has-piece");
+        const pc = document.createElement("div");
+        pc.className = `piece ${code[0] === "r" ? "red" : "black"}`;
+        pc.textContent = PIECE_NAMES[code];
+        pt.appendChild(pc);
       }
 
-      if (
-        moves.some(m => m.x === x && m.y === y)
-      ) {
-        cell.classList.add("valid");
-      }
-
-      cell.onclick = () => handleCell(x,y);
-
-      element.appendChild(cell);
+      if (moveMap.has(`${r},${c}`)) pt.classList.add("valid");
+      pt.onclick = () => onSquareClick(r, c);
+      piecesLayer.appendChild(pt);
     }
   }
+
+  boardEl.appendChild(piecesLayer);
+
+  const inCheck = XiangqiRules.isInCheck(boardState, turn);
+  const canMove = XiangqiRules.hasAnyLegalMove(boardState, turn);
+  const statusEl = document.getElementById("status");
+  const msgEl = document.getElementById("message");
+
+  if (!canMove) {
+    gameOver = true;
+    statusEl.textContent = turn === "r"
+      ? "Quân Đen thắng (Chiếu bí / Hết nước)"
+      : "Quân Đỏ thắng (Chiếu bí / Hết nước)";
+    msgEl.textContent = "Ván cờ đã kết thúc. Bấm Chơi lại để bắt đầu ván mới.";
+    return;
+  }
+
+  gameOver = false;
+  const sideLabel = turn === "r" ? "Quân Đỏ" : "Quân Đen";
+  if (!aiThinking) {
+    statusEl.textContent = inCheck ? `CẢNH BÁO: ${sideLabel} đang bị chiếu!` : `Đến lượt ${sideLabel}`;
+  }
+  if (!suggestedMove) {
+    msgEl.textContent =
+      `Đỏ đã ăn: ${capturedByRed.map(k => PIECE_NAMES[k]).join(" ") || "—"} | ` +
+      `Đen đã ăn: ${capturedByBlack.map(k => PIECE_NAMES[k]).join(" ") || "—"}`;
+  }
+
+  maybeTriggerAI();
 }
 
-function newGame() {
-  board = initialBoard.map(row => [...row]);
+function executeMove(fr, fc, tr, tc) {
+  suggestedMove = null;
+  historyStack.push({
+    board: cloneBoard(boardState),
+    turn,
+    capturedByRed: capturedByRed.slice(),
+    capturedByBlack: capturedByBlack.slice()
+  });
 
+  const { board: nextBoard, captured } = XiangqiRules.applyMove(boardState, fr, fc, tr, tc);
+  if (captured) {
+    if (turn === "r") capturedByRed.push(captured);
+    else capturedByBlack.push(captured);
+  }
+
+  boardState = nextBoard;
   selected = null;
-  turn = "red";
-  history = [];
-  gameOver = false;
-
-  document.getElementById("status").textContent =
-    "Quân Đỏ đi trước";
-
-  document.getElementById("message").textContent = "";
-
+  turn = turn === "r" ? "b" : "r";
   renderBoard();
 }
 
-function undoMove() {
-  if (history.length === 0) return;
+function onSquareClick(r, c) {
+  if (gameOver || aiThinking) return;
+  if (currentMode === "computer" && turn !== getPlayerSide()) return;
 
-  const previous = history.pop();
+  const code = boardState[r][c];
+  if (!selected) {
+    if (code && code[0] === turn) {
+      selected = { r, c };
+      renderBoard();
+    }
+    return;
+  }
 
-  board = previous.board;
-  turn = previous.turn;
-  gameOver = previous.gameOver;
+  if (selected.r === r && selected.c === c) {
+    selected = null;
+    renderBoard();
+    return;
+  }
+
+  if (code && code[0] === turn) {
+    selected = { r, c };
+    renderBoard();
+    return;
+  }
+
+  const legalMoves = XiangqiRules.getLegalMoves(boardState, selected.r, selected.c);
+  if (!legalMoves.some(m => m.r === r && m.c === c)) {
+    document.getElementById("message").textContent =
+      "Nước đi không hợp lệ (kiểm tra cản Mã, Pháo, chống chiếu hoặc 2 Tướng đối mặt).";
+    return;
+  }
+
+  executeMove(selected.r, selected.c, r, c);
+}
+
+function newGame() {
+  boardState = cloneBoard(INITIAL_BOARD);
+  turn = "r";
   selected = null;
+  suggestedMove = null;
+  aiThinking = false;
+  pendingRequestType = null;
+  historyStack = [];
+  capturedByRed = [];
+  capturedByBlack = [];
+  gameOver = false;
+  flipped = (currentMode === "computer" && getPlayerSide() === "b");
+  saveSettings();
+  renderBoard();
+}
 
-  document.getElementById("status").textContent =
-    `Đến lượt quân ${turn === "red" ? "Đỏ" : "Đen"}`;
+function onPlayerSideChange() {
+  saveSettings();
+  newGame();
+}
 
+function undoMove() {
+  if (!historyStack.length || aiThinking) return;
+  let prev = historyStack.pop();
+  if (currentMode === "computer" && historyStack.length > 0 && prev.turn !== getPlayerSide()) {
+    prev = historyStack.pop();
+  }
+  boardState = prev.board;
+  turn = prev.turn;
+  capturedByRed = prev.capturedByRed;
+  capturedByBlack = prev.capturedByBlack;
+  selected = null;
+  suggestedMove = null;
+  gameOver = false;
   renderBoard();
 }
 
@@ -427,23 +326,50 @@ function flipBoard() {
 
 function setMode(mode) {
   currentMode = mode;
+  aiThinking = false;
+  pendingRequestType = null;
+  suggestedMove = null;
+
+  const aiBar = document.getElementById("aiBar");
+  if (aiBar) aiBar.style.display = mode === "computer" ? "flex" : "none";
 
   const titles = {
-    human:"Hai người chơi",
-    computer:"Đấu với máy",
-    lesson:"Học chơi cờ",
-    analysis:"Cờ thế"
+    human: "Hai người chơi",
+    computer: "Đấu với máy",
+    lesson: "Học chơi cờ",
+    analysis: "Cờ thế"
   };
-
-  document.getElementById("modeTitle").textContent =
-    titles[mode];
-
-  newGame();
-
-  if (mode !== "human") {
-    document.getElementById("message").textContent =
-      "Chức năng đang được phát triển.";
-  }
+  document.getElementById("modeTitle").textContent = titles[mode] || "Hai người chơi";
+  flipped = (mode === "computer" && getPlayerSide() === "b");
+  renderBoard();
 }
 
+function saveGameLocal() {
+  localStorage.setItem(SAVE_KEY, JSON.stringify({
+    boardState, turn, capturedByRed, capturedByBlack, currentMode,
+    playerSide: getPlayerSide(),
+    level: document.getElementById("aiLevel")?.value || "2"
+  }));
+  document.getElementById("message").textContent = "Đã lưu ván cờ vào máy.";
+}
+
+function loadGameLocal() {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (!raw) return alert("Chưa có ván lưu.");
+  const d = JSON.parse(raw);
+  boardState = d.boardState;
+  turn = d.turn;
+  capturedByRed = d.capturedByRed || [];
+  capturedByBlack = d.capturedByBlack || [];
+  selected = null;
+  suggestedMove = null;
+  aiThinking = false;
+  pendingRequestType = null;
+  gameOver = false;
+  if (d.playerSide && document.getElementById("playerSide")) document.getElementById("playerSide").value = d.playerSide;
+  if (d.level && document.getElementById("aiLevel")) document.getElementById("aiLevel").value = d.level;
+  setMode(d.currentMode || "computer");
+}
+
+loadSettings();
 newGame();
