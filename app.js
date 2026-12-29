@@ -30,6 +30,7 @@ let capturedByRed = [];
 let capturedByBlack = [];
 let gameOver = false;
 let currentMode = "human";
+let currentLessonId = 1;
 
 let aiWorker = null;
 let aiThinking = false;
@@ -389,8 +390,10 @@ function setMode(mode) {
 
   const aiBar = document.getElementById("aiBar");
   const puzzleBar = document.getElementById("puzzleBar");
+  const lessonBar = document.getElementById("lessonBar");
   if (aiBar) aiBar.style.display = mode === "computer" ? "flex" : "none";
   if (puzzleBar) puzzleBar.style.display = mode === "analysis" ? "flex" : "none";
+  if (lessonBar) lessonBar.style.display = mode === "lesson" ? "flex" : "none";
 
   const titles = {
     human: "Hai người chơi",
@@ -404,7 +407,16 @@ function setMode(mode) {
   if (mode === "analysis") {
     refreshPuzzleLibrarySelect();
     syncFenBox();
+    renderBoard();
+    return;
   }
+
+  if (mode === "lesson") {
+    populateLessonSelect();
+    selectLesson(currentLessonId);
+    return;
+  }
+
   renderBoard();
 }
 
@@ -610,6 +622,76 @@ function loadSavedPuzzle() {
   if (!item) return;
   document.getElementById("fenInput").value = item.fen;
   applyFenInput();
+}
+
+/* ====== HỌC CHƠI CỜ (12 BÀI) ====== */
+function populateLessonSelect() {
+  const sel = document.getElementById("lessonSelect");
+  if (!sel || typeof XiangqiLessons === "undefined") return;
+  const done = new Set(XiangqiLessons.loadProgress());
+  sel.innerHTML = XiangqiLessons.all.map(l =>
+    `<option value="${l.id}">${done.has(l.id) ? "✓ " : ""}${l.title}</option>`
+  ).join("");
+  sel.value = String(currentLessonId);
+  updateLessonProgressBadge();
+}
+
+function updateLessonProgressBadge() {
+  const badge = document.getElementById("lessonProgress");
+  if (!badge || typeof XiangqiLessons === "undefined") return;
+  const doneCount = XiangqiLessons.loadProgress().length;
+  badge.textContent = `${doneCount}/${XiangqiLessons.all.length} hoàn thành`;
+}
+
+function renderLessonQuiz(lesson) {
+  const box = document.getElementById("lessonQuiz");
+  if (!box || !lesson.quiz) return;
+  const done = new Set(XiangqiLessons.loadProgress()).has(lesson.id);
+
+  box.innerHTML = `
+    <div><strong>Kiểm tra nhanh:</strong> ${lesson.quiz.question} ${done ? '<span style="color:#34d399;">(Đã qua)</span>' : ""}</div>
+    <div class="lesson-quiz-options">
+      ${lesson.quiz.options.map((opt, idx) =>
+        `<button type="button" onclick="answerLessonQuiz(${lesson.id}, ${idx})">${opt}</button>`
+      ).join("")}
+    </div>
+    <div id="lessonQuizResult" style="font-size:12.5px;color:#ffd56b;"></div>
+  `;
+}
+
+function answerLessonQuiz(lessonId, choiceIdx) {
+  const lesson = XiangqiLessons.getLesson(lessonId);
+  const res = document.getElementById("lessonQuizResult");
+  if (!res) return;
+
+  if (choiceIdx === lesson.quiz.answer) {
+    XiangqiLessons.markCompleted(lessonId);
+    populateLessonSelect();
+    renderLessonQuiz(lesson);
+    document.getElementById("lessonQuizResult").textContent = "Chính xác! Tiến độ bài học đã được lưu.";
+  } else {
+    res.textContent = "Chưa đúng, hãy xem lại hướng dẫn trên bàn cờ và thử lại.";
+  }
+}
+
+function selectLesson(id) {
+  currentLessonId = Number(id) || 1;
+  const lesson = XiangqiLessons.getLesson(currentLessonId);
+  const parsed = fenToBoard(lesson.fen);
+
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = lesson.focus ? { r: lesson.focus.r, c: lesson.focus.c } : null;
+  suggestedMove = null;
+  historyStack = [];
+  capturedByRed = [];
+  capturedByBlack = [];
+  gameOver = false;
+
+  const guide = document.getElementById("lessonGuide");
+  if (guide) guide.textContent = lesson.guide;
+  renderLessonQuiz(lesson);
+  renderBoard();
 }
 
 loadSettings();
