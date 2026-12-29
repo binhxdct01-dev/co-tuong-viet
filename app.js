@@ -665,3 +665,9 @@ function selectLesson(id) {
 
 loadSettings();
 newGame();
+if (window.XiangqiFsEngine) {
+  window.XiangqiFsEngine.init({
+    // Nếu bạn tự host file NNUE tương thích trên repo thì điền "./xiangqi.nnue", không thì để trống
+    nnueUrl: ""
+  });
+}
