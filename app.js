@@ -31,10 +31,11 @@ let capturedByBlack = [];
 let gameOver = false;
 let currentMode = "human";
 let currentLessonId = 1;
+let currentFen = "";
 
 let aiWorker = null;
 let aiThinking = false;
-let pendingRequestType = null; // "ai" | "hint" | "puzzle"
+let pendingRequestType = null;
 let suggestedMove = null;
 
 function cloneBoard(b) {
@@ -42,14 +43,12 @@ function cloneBoard(b) {
 }
 
 function getPlayerSide() {
-  const el = document.getElementById("playerSide");
-  return el ? el.value : "r";
+  return document.getElementById("playerSide")?.value || "r";
 }
 
 function saveSettings() {
   const level = document.getElementById("aiLevel")?.value || "2";
-  const playerSide = getPlayerSide();
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ level, playerSide }));
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ level, playerSide: getPlayerSide() }));
 }
 
 function loadSettings() {
@@ -60,6 +59,11 @@ function loadSettings() {
     if (s.level && document.getElementById("aiLevel")) document.getElementById("aiLevel").value = s.level;
     if (s.playerSide && document.getElementById("playerSide")) document.getElementById("playerSide").value = s.playerSide;
   } catch (_) {}
+}
+
+function setMessage(text) {
+  const el = document.getElementById("message");
+  if (el) el.textContent = text;
 }
 
 function ensureWorker() {
@@ -78,11 +82,7 @@ function ensureWorker() {
 
     if (type === "hint" || type === "puzzle") {
       suggestedMove = m;
-      const msgEl = document.getElementById("message");
-      if (msgEl) {
-        msgEl.textContent =
-          `Gợi ý: (${m.fr + 1},${m.fc + 1}) → (${m.tr + 1},${m.tc + 1}) (điểm ${e.data.score ?? 0})`;
-      }
+      setMessage(`Gợi ý: (${m.fr + 1},${m.fc + 1}) → (${m.tr + 1},${m.tc + 1})`);
       renderBoard();
       return;
     }
@@ -94,8 +94,7 @@ function ensureWorker() {
   aiWorker.onerror = () => {
     pendingRequestType = null;
     aiThinking = false;
-    const msgEl = document.getElementById("message");
-    if (msgEl) msgEl.textContent = "Lỗi Web Worker AI. Kiểm tra lại ai-worker.js.";
+    setMessage("Lỗi Web Worker AI.");
   };
 }
 
@@ -109,15 +108,9 @@ function maybeTriggerAI() {
 
   aiThinking = true;
   pendingRequestType = "ai";
-  const statusEl = document.getElementById("status");
-  if (statusEl) statusEl.textContent = "Máy đang suy nghĩ...";
+  document.getElementById("status").textContent = "Máy nghĩ...";
   const level = Number(document.getElementById("aiLevel")?.value || 2);
-  aiWorker.postMessage({
-    board: cloneBoard(boardState),
-    aiSide,
-    level,
-    hintOnly: false
-  });
+  aiWorker.postMessage({ board: cloneBoard(boardState), aiSide, level, hintOnly: false });
 }
 
 function requestHint() {
@@ -128,12 +121,7 @@ function requestHint() {
   aiThinking = true;
   pendingRequestType = "hint";
   const level = Number(document.getElementById("aiLevel")?.value || 4);
-  aiWorker.postMessage({
-    board: cloneBoard(boardState),
-    aiSide: turn,
-    level,
-    hintOnly: true
-  });
+  aiWorker.postMessage({ board: cloneBoard(boardState), aiSide: turn, level, hintOnly: true });
 }
 
 function buildBoardSvg() {
@@ -185,8 +173,8 @@ function renderHintArrow(boardEl) {
       </marker>
     </defs>
     <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
-      stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"
-      opacity="0.92" marker-end="url(#arrowHead)" />
+      stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"
+      opacity="0.95" marker-end="url(#arrowHead)" />
   `;
   boardEl.appendChild(svg);
 }
@@ -220,7 +208,6 @@ function renderBoard() {
 
       const code = boardState[r][c];
       if (code) {
-        pt.classList.add("has-piece");
         const pc = document.createElement("div");
         pc.className = `piece ${code[0] === "r" ? "red" : "black"}`;
         pc.textContent = PIECE_NAMES[code];
@@ -239,35 +226,22 @@ function renderBoard() {
   const inCheck = XiangqiRules.isInCheck(boardState, turn);
   const canMove = XiangqiRules.hasAnyLegalMove(boardState, turn);
   const statusEl = document.getElementById("status");
-  const msgEl = document.getElementById("message");
 
   if (!canMove) {
     gameOver = currentMode !== "analysis";
-    if (statusEl) {
-      statusEl.textContent = turn === "r"
-        ? "Quân Đen thắng (Chiếu bí / Hết nước)"
-        : "Quân Đỏ thắng (Chiếu bí / Hết nước)";
-    }
-    if (msgEl && currentMode !== "analysis") {
-      msgEl.textContent = "Ván cờ đã kết thúc. Bấm Chơi lại để bắt đầu ván mới.";
-    }
-    if (currentMode === "analysis") syncFenBox();
+    if (statusEl) statusEl.textContent = turn === "r" ? "Đen thắng" : "Đỏ thắng";
+    if (currentMode === "analysis") syncFenState();
     return;
   }
 
   gameOver = false;
-  const sideLabel = turn === "r" ? "Quân Đỏ" : "Quân Đen";
+  const sideLabel = turn === "r" ? "Đỏ" : "Đen";
   if (statusEl && !aiThinking) {
-    statusEl.textContent = inCheck ? `CẢNH BÁO: ${sideLabel} đang bị chiếu!` : `Đến lượt ${sideLabel}`;
-  }
-  if (msgEl && !suggestedMove && currentMode !== "analysis") {
-    msgEl.textContent =
-      `Đỏ đã ăn: ${capturedByRed.map(k => PIECE_NAMES[k]).join(" ") || "—"} | ` +
-      `Đen đã ăn: ${capturedByBlack.map(k => PIECE_NAMES[k]).join(" ") || "—"}`;
+    statusEl.textContent = inCheck ? `Chiếu ${sideLabel}!` : `Lượt ${sideLabel}`;
   }
 
   if (currentMode === "analysis") {
-    syncFenBox();
+    syncFenState();
     const turnSel = document.getElementById("puzzleTurn");
     if (turnSel) turnSel.value = turn;
   }
@@ -299,10 +273,8 @@ function executeMove(fr, fc, tr, tc) {
 function onSquareClick(r, c) {
   if (aiThinking) return;
 
-  // Chế độ Cờ thế: đặt/xóa quân trực tiếp lên bàn cờ
   if (currentMode === "analysis") {
-    const toolEl = document.getElementById("puzzleTool");
-    const tool = toolEl ? toolEl.value : "move";
+    const tool = document.getElementById("puzzleTool")?.value || "move";
     if (tool !== "move") {
       historyStack.push({
         board: cloneBoard(boardState),
@@ -315,12 +287,6 @@ function onSquareClick(r, c) {
       suggestedMove = null;
       gameOver = false;
       renderBoard();
-      const msgEl = document.getElementById("message");
-      if (msgEl) {
-        msgEl.textContent = tool === "erase"
-          ? `Đã xóa quân tại (${r + 1}, ${c + 1}).`
-          : `Đã đặt ${PIECE_NAMES[tool] || tool} tại (${r + 1}, ${c + 1}).`;
-      }
       return;
     }
   }
@@ -351,11 +317,7 @@ function onSquareClick(r, c) {
 
   const legalMoves = XiangqiRules.getLegalMoves(boardState, selected.r, selected.c);
   if (!legalMoves.some(m => m.r === r && m.c === c)) {
-    const msgEl = document.getElementById("message");
-    if (msgEl) {
-      msgEl.textContent =
-        "Nước đi không hợp lệ (kiểm tra cản Mã, Pháo, chống chiếu hoặc 2 Tướng đối mặt).";
-    }
+    setMessage("Nước đi không hợp lệ.");
     return;
   }
 
@@ -374,6 +336,7 @@ function newGame() {
   capturedByBlack = [];
   gameOver = false;
   flipped = (currentMode === "computer" && getPlayerSide() === "b");
+  setMessage("");
   saveSettings();
   renderBoard();
 }
@@ -411,29 +374,18 @@ function setMode(mode) {
   suggestedMove = null;
   selected = null;
 
-  const aiBar = document.getElementById("aiBar");
-  const puzzleBar = document.getElementById("puzzleBar");
-  const lessonBar = document.getElementById("lessonBar");
-  if (aiBar) aiBar.style.display = mode === "computer" ? "flex" : "none";
-  if (puzzleBar) puzzleBar.style.display = mode === "analysis" ? "flex" : "none";
-  if (lessonBar) lessonBar.style.display = mode === "lesson" ? "flex" : "none";
+  document.getElementById("aiBar").style.display = mode === "computer" ? "flex" : "none";
+  document.getElementById("puzzleBar").style.display = mode === "analysis" ? "flex" : "none";
+  document.getElementById("lessonBar").style.display = mode === "lesson" ? "flex" : "none";
 
-  const titles = {
-    human: "Hai người chơi",
-    computer: "Đấu với máy",
-    lesson: "Học chơi cờ",
-    analysis: "Cờ thế"
-  };
-  const titleEl = document.getElementById("modeTitle");
-  if (titleEl) titleEl.textContent = titles[mode] || "Hai người chơi";
+  const titles = { human: "2 người", computer: "Đấu máy", lesson: "Học cờ", analysis: "Cờ thế" };
+  document.getElementById("modeTitle").textContent = titles[mode] || "2 người";
   flipped = (mode === "computer" && getPlayerSide() === "b");
 
   if (mode === "analysis") {
     refreshPuzzleLibrarySelect();
-    syncFenBox();
+    setPuzzleTool("move");
     renderBoard();
-    const msgEl = document.getElementById("message");
-    if (msgEl) msgEl.textContent = "Chọn quân ở ô 'Di chuyển / Chơi' để đặt/xóa quân trực tiếp lên bàn cờ.";
     return;
   }
 
@@ -452,8 +404,7 @@ function saveGameLocal() {
     playerSide: getPlayerSide(),
     level: document.getElementById("aiLevel")?.value || "2"
   }));
-  const msgEl = document.getElementById("message");
-  if (msgEl) msgEl.textContent = "Đã lưu ván cờ vào máy.";
+  setMessage("Đã lưu ván.");
 }
 
 function loadGameLocal() {
@@ -475,6 +426,19 @@ function loadGameLocal() {
 }
 
 /* ====== CỜ THẾ / FEN / THƯ VIỆN ====== */
+function setPuzzleTool(tool) {
+  const sel = document.getElementById("puzzleTool");
+  if (sel) sel.value = tool;
+  document.getElementById("toolMoveBtn")?.classList.toggle("active", tool === "move");
+  document.getElementById("toolEraseBtn")?.classList.toggle("active", tool === "erase");
+  document.querySelectorAll(".palette-piece").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tool === tool);
+  });
+  if (tool === "move") setMessage("Chạm quân để đi thử.");
+  else if (tool === "erase") setMessage("Chạm ô để xóa quân.");
+  else setMessage(`Đặt ${PIECE_NAMES[tool] || tool}: chạm lên bàn cờ.`);
+}
+
 function boardToFen(board, side) {
   const map = {
     rK: "K", rA: "A", rE: "B", rH: "N", rR: "R", rC: "C", rP: "P",
@@ -518,13 +482,31 @@ function fenToBoard(fenStr) {
     if (row.length !== 9) throw new Error("Mỗi hàng FEN cần đúng 9 cột.");
     return row;
   });
-  const side = parts[1] === "b" ? "b" : "r";
-  return { board: grid, turn: side };
+  return { board: grid, turn: parts[1] === "b" ? "b" : "r" };
 }
 
-function syncFenBox() {
-  const el = document.getElementById("fenInput");
-  if (el) el.value = boardToFen(boardState, turn);
+function syncFenState() {
+  currentFen = boardToFen(boardState, turn);
+}
+
+function openFenPrompt() {
+  syncFenState();
+  navigator.clipboard?.writeText(currentFen).catch(() => {});
+  const input = prompt("FEN hiện tại (đã copy). Dán FEN khác để nạp:", currentFen);
+  if (!input || input.trim() === currentFen) return;
+  try {
+    const parsed = fenToBoard(input);
+    boardState = parsed.board;
+    turn = parsed.turn;
+    selected = null;
+    suggestedMove = null;
+    historyStack = [];
+    gameOver = false;
+    renderBoard();
+    setMessage("Đã nạp FEN.");
+  } catch (err) {
+    alert(err.message || "FEN không hợp lệ.");
+  }
 }
 
 function clearPuzzleBoard() {
@@ -553,32 +535,6 @@ function syncPuzzleTurn() {
   renderBoard();
 }
 
-function applyFenInput() {
-  try {
-    const raw = document.getElementById("fenInput")?.value || "";
-    const parsed = fenToBoard(raw);
-    boardState = parsed.board;
-    turn = parsed.turn;
-    selected = null;
-    suggestedMove = null;
-    historyStack = [];
-    gameOver = false;
-    renderBoard();
-    const msgEl = document.getElementById("message");
-    if (msgEl) msgEl.textContent = "Đã nạp thế cờ từ FEN.";
-  } catch (err) {
-    alert(err.message || "FEN không hợp lệ.");
-  }
-}
-
-function copyFen() {
-  const fen = boardToFen(boardState, turn);
-  if (document.getElementById("fenInput")) document.getElementById("fenInput").value = fen;
-  navigator.clipboard?.writeText(fen).catch(() => {});
-  const msgEl = document.getElementById("message");
-  if (msgEl) msgEl.textContent = "Đã xuất FEN: " + fen;
-}
-
 function validatePuzzlePosition() {
   let rKings = 0, bKings = 0;
   for (let r = 0; r < 10; r++) {
@@ -587,9 +543,9 @@ function validatePuzzlePosition() {
       if (boardState[r][c] === "bK") bKings++;
     }
   }
-  if (rKings !== 1 || bKings !== 1) return "Thế cờ cần có đúng 1 Tướng Đỏ và 1 Tướng Đen.";
+  if (rKings !== 1 || bKings !== 1) return "Cần đúng 1 Tướng Đỏ và 1 Tướng Đen.";
   if (XiangqiRules.isInCheck(boardState, turn === "r" ? "b" : "r")) {
-    return "Bên vừa đi không thể đang để lộ Tướng bị ăn.";
+    return "Bên vừa đi không thể để lộ Tướng.";
   }
   return null;
 }
@@ -597,31 +553,18 @@ function validatePuzzlePosition() {
 function analyzePuzzle() {
   if (aiThinking) return;
   const err = validatePuzzlePosition();
-  const msgEl = document.getElementById("message");
-  if (err) {
-    if (msgEl) msgEl.textContent = err;
-    return;
-  }
+  if (err) return setMessage(err);
+
   ensureWorker();
   if (!aiWorker) return;
   aiThinking = true;
   pendingRequestType = "puzzle";
-  const statusEl = document.getElementById("status");
-  if (statusEl) statusEl.textContent = "Đang phân tích thế cờ...";
-  aiWorker.postMessage({
-    board: cloneBoard(boardState),
-    aiSide: turn,
-    level: 5,
-    hintOnly: true
-  });
+  document.getElementById("status").textContent = "Đang phân tích...";
+  aiWorker.postMessage({ board: cloneBoard(boardState), aiSide: turn, level: 5, hintOnly: true });
 }
 
 function applySuggestedMove() {
-  const msgEl = document.getElementById("message");
-  if (!suggestedMove || aiThinking) {
-    if (msgEl) msgEl.textContent = "Hãy bấm 'Phân tích thế cờ' trước.";
-    return;
-  }
+  if (!suggestedMove || aiThinking) return setMessage("Bấm 'Phân tích' trước.");
   const m = suggestedMove;
   executeMove(m.fr, m.fc, m.tr, m.tc);
   analyzePuzzle();
@@ -631,20 +574,19 @@ function refreshPuzzleLibrarySelect() {
   const sel = document.getElementById("puzzleLibrary");
   if (!sel) return;
   const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
-  sel.innerHTML = `<option value="">-- Thư viện thế cờ (${list.length}) --</option>` +
+  sel.innerHTML = `<option value="">Thư viện (${list.length})</option>` +
     list.map((p, i) => `<option value="${i}">${p.name}</option>`).join("");
 }
 
 function savePuzzleToLibrary() {
   const fen = boardToFen(boardState, turn);
-  const name = prompt("Đặt tên thế cờ:", `Thế cờ #${Date.now().toString().slice(-4)}`);
+  const name = prompt("Tên thế cờ:", `Thế #${Date.now().toString().slice(-4)}`);
   if (!name) return;
   const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
   list.unshift({ name, fen });
   localStorage.setItem(PUZZLE_LIB_KEY, JSON.stringify(list.slice(0, 30)));
   refreshPuzzleLibrarySelect();
-  const msgEl = document.getElementById("message");
-  if (msgEl) msgEl.textContent = `Đã lưu "${name}".`;
+  setMessage(`Đã lưu "${name}".`);
 }
 
 function loadSavedPuzzle() {
@@ -653,8 +595,14 @@ function loadSavedPuzzle() {
   const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
   const item = list[Number(sel.value)];
   if (!item) return;
-  document.getElementById("fenInput").value = item.fen;
-  applyFenInput();
+  const parsed = fenToBoard(item.fen);
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
 }
 
 /* ====== HỌC CHƠI CỜ (12 BÀI) ====== */
@@ -666,29 +614,21 @@ function populateLessonSelect() {
     `<option value="${l.id}">${done.has(l.id) ? "✓ " : ""}${l.title}</option>`
   ).join("");
   sel.value = String(currentLessonId);
-  updateLessonProgressBadge();
-}
-
-function updateLessonProgressBadge() {
-  const badge = document.getElementById("lessonProgress");
-  if (!badge || typeof XiangqiLessons === "undefined") return;
-  const doneCount = XiangqiLessons.loadProgress().length;
-  badge.textContent = `${doneCount}/${XiangqiLessons.all.length} hoàn thành`;
+  document.getElementById("lessonProgress").textContent = `${done.size}/${XiangqiLessons.all.length}`;
 }
 
 function renderLessonQuiz(lesson) {
   const box = document.getElementById("lessonQuiz");
   if (!box || !lesson.quiz) return;
   const done = new Set(XiangqiLessons.loadProgress()).has(lesson.id);
-
   box.innerHTML = `
-    <div><strong>Kiểm tra nhanh:</strong> ${lesson.quiz.question} ${done ? '<span style="color:#34d399;">(Đã qua)</span>' : ""}</div>
+    <div><strong>Quiz:</strong> ${lesson.quiz.question} ${done ? '<span style="color:#34d399;">✓</span>' : ""}</div>
     <div class="lesson-quiz-options">
       ${lesson.quiz.options.map((opt, idx) =>
         `<button type="button" onclick="answerLessonQuiz(${lesson.id}, ${idx})">${opt}</button>`
       ).join("")}
     </div>
-    <div id="lessonQuizResult" style="font-size:12.5px;color:#ffd56b;"></div>
+    <div id="lessonQuizResult" style="color:#ffd56b;"></div>
   `;
 }
 
@@ -696,15 +636,13 @@ function answerLessonQuiz(lessonId, choiceIdx) {
   const lesson = XiangqiLessons.getLesson(lessonId);
   const res = document.getElementById("lessonQuizResult");
   if (!res) return;
-
   if (choiceIdx === lesson.quiz.answer) {
     XiangqiLessons.markCompleted(lessonId);
     populateLessonSelect();
     renderLessonQuiz(lesson);
-    const updatedRes = document.getElementById("lessonQuizResult");
-    if (updatedRes) updatedRes.textContent = "Chính xác! Tiến độ bài học đã được lưu.";
+    document.getElementById("lessonQuizResult").textContent = "Chính xác!";
   } else {
-    res.textContent = "Chưa đúng, hãy xem lại hướng dẫn trên bàn cờ và thử lại.";
+    res.textContent = "Chưa đúng, thử lại.";
   }
 }
 
@@ -712,7 +650,6 @@ function selectLesson(id) {
   currentLessonId = Number(id) || 1;
   const lesson = XiangqiLessons.getLesson(currentLessonId);
   const parsed = fenToBoard(lesson.fen);
-
   boardState = parsed.board;
   turn = parsed.turn;
   selected = lesson.focus ? { r: lesson.focus.r, c: lesson.focus.c } : null;
@@ -721,9 +658,7 @@ function selectLesson(id) {
   capturedByRed = [];
   capturedByBlack = [];
   gameOver = false;
-
-  const guide = document.getElementById("lessonGuide");
-  if (guide) guide.textContent = lesson.guide;
+  document.getElementById("lessonGuide").textContent = lesson.guide;
   renderLessonQuiz(lesson);
   renderBoard();
 }
