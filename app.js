@@ -39,7 +39,7 @@ let pendingRequestType = null;
 let suggestedMove = null;
 
 function cloneBoard(b) {
-  return b.map(row => row.slice());
+  return b.map((row) => row.slice());
 }
 
 function getPlayerSide() {
@@ -239,7 +239,7 @@ function renderBoard() {
   const legalMoves = selected
     ? XiangqiRules.getLegalMoves(boardState, selected.r, selected.c)
     : [];
-  const moveMap = new Set(legalMoves.map(m => `${m.r},${m.c}`));
+  const moveMap = new Set(legalMoves.map((m) => `${m.r},${m.c}`));
 
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
@@ -365,7 +365,7 @@ function onSquareClick(r, c) {
   }
 
   const legalMoves = XiangqiRules.getLegalMoves(boardState, selected.r, selected.c);
-  if (!legalMoves.some(m => m.r === r && m.c === c)) {
+  if (!legalMoves.some((m) => m.r === r && m.c === c)) {
     setMessage("Nước đi không hợp lệ.");
     return;
   }
@@ -384,7 +384,7 @@ function newGame() {
   capturedByRed = [];
   capturedByBlack = [];
   gameOver = false;
-  flipped = (currentMode === "computer" && getPlayerSide() === "b");
+  flipped = currentMode === "computer" && getPlayerSide() === "b";
   setMessage("");
   saveSettings();
   renderBoard();
@@ -429,7 +429,7 @@ function setMode(mode) {
 
   const titles = { human: "2 người", computer: "Đấu máy", lesson: "Học cờ", analysis: "Cờ thế" };
   document.getElementById("modeTitle").textContent = titles[mode] || "2 người";
-  flipped = (mode === "computer" && getPlayerSide() === "b");
+  flipped = mode === "computer" && getPlayerSide() === "b";
 
   if (mode === "analysis") {
     refreshPuzzleLibrarySelect();
@@ -479,7 +479,7 @@ function setPuzzleTool(tool) {
   if (sel) sel.value = tool;
   document.getElementById("toolMoveBtn")?.classList.toggle("active", tool === "move");
   document.getElementById("toolEraseBtn")?.classList.toggle("active", tool === "erase");
-  document.querySelectorAll(".palette-piece").forEach(btn => {
+  document.querySelectorAll(".palette-piece").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tool === tool);
   });
   if (tool === "move") setMessage("Chạm quân để đi thử.");
@@ -492,8 +492,9 @@ function boardToFen(board, side) {
     rK: "K", rA: "A", rE: "B", rH: "N", rR: "R", rC: "C", rP: "P",
     bK: "k", bA: "a", bE: "b", bH: "n", bR: "r", bC: "c", bP: "p"
   };
-  const rows = board.map(row => {
-    let empty = 0, out = "";
+  const rows = board.map((row) => {
+    let empty = 0;
+    let out = "";
     for (const cell of row) {
       if (!cell) empty++;
       else {
@@ -515,7 +516,7 @@ function fenToBoard(fenStr) {
     K: "rK", A: "rA", B: "rE", N: "rH", R: "rR", C: "rC", P: "rP",
     k: "bK", a: "bA", b: "bE", n: "bH", r: "bR", c: "bC", p: "bP"
   };
-  const grid = rows.map(rStr => {
+  const grid = rows.map((rStr) => {
     const row = [];
     for (const ch of rStr) {
       if (/[1-9]/.test(ch)) {
@@ -584,7 +585,8 @@ function syncPuzzleTurn() {
 }
 
 function validatePuzzlePosition() {
-  let rKings = 0, bKings = 0;
+  let rKings = 0;
+  let bKings = 0;
   for (let r = 0; r < 10; r++) {
     for (let c = 0; c < 9; c++) {
       if (boardState[r][c] === "rK") rKings++;
@@ -658,7 +660,7 @@ function populateLessonSelect() {
   const sel = document.getElementById("lessonSelect");
   if (!sel || typeof XiangqiLessons === "undefined") return;
   const done = new Set(XiangqiLessons.loadProgress());
-  sel.innerHTML = XiangqiLessons.all.map(l =>
+  sel.innerHTML = XiangqiLessons.all.map((l) =>
     `<option value="${l.id}">${done.has(l.id) ? "✓ " : ""}${l.title}</option>`
   ).join("");
   sel.value = String(currentLessonId);
@@ -681,4 +683,41 @@ function renderLessonQuiz(lesson) {
 }
 
 function answerLessonQuiz(lessonId, choiceIdx) {
-  const lesson = XiangqiLessons.
+  const lesson = XiangqiLessons.getLesson(lessonId);
+  const res = document.getElementById("lessonQuizResult");
+  if (!res) return;
+  if (choiceIdx === lesson.quiz.answer) {
+    XiangqiLessons.markCompleted(lessonId);
+    populateLessonSelect();
+    renderLessonQuiz(lesson);
+    document.getElementById("lessonQuizResult").textContent = "Chính xác!";
+  } else {
+    res.textContent = "Chưa đúng, thử lại.";
+  }
+}
+
+function selectLesson(id) {
+  currentLessonId = Number(id) || 1;
+  const lesson = XiangqiLessons.getLesson(currentLessonId);
+  const parsed = fenToBoard(lesson.fen);
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = lesson.focus ? { r: lesson.focus.r, c: lesson.focus.c } : null;
+  suggestedMove = null;
+  historyStack = [];
+  capturedByRed = [];
+  capturedByBlack = [];
+  gameOver = false;
+  document.getElementById("lessonGuide").textContent = lesson.guide;
+  renderLessonQuiz(lesson);
+  renderBoard();
+}
+
+loadSettings();
+newGame();
+
+if (window.XiangqiFsEngine) {
+  window.XiangqiFsEngine.init({
+    nnueUrl: ""
+  });
+}
