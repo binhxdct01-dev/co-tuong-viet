@@ -50,6 +50,50 @@
         <button type="button" onclick="loadGameLocal()">Tiếp tục</button>
       </div>
 
+      <div class="puzzle-bar" id="puzzleBar" style="display:none;">
+        <div class="puzzle-row">
+          <button type="button" onclick="clearPuzzleBoard()">Bàn trống</button>
+          <button type="button" onclick="loadDefaultPuzzle()">Thế mẫu</button>
+          <select id="puzzleTool">
+            <option value="move">Di chuyển / Chơi</option>
+            <option value="erase">Xóa quân</option>
+            <option value="rK">Đỏ Tướng (帥)</option>
+            <option value="rA">Đỏ Sĩ (仕)</option>
+            <option value="rE">Đỏ Tượng (相)</option>
+            <option value="rH">Đỏ Mã (傌)</option>
+            <option value="rR">Đỏ Xe (俥)</option>
+            <option value="rC">Đỏ Pháo (炮)</option>
+            <option value="rP">Đỏ Tốt (兵)</option>
+            <option value="bK">Đen Tướng (將)</option>
+            <option value="bA">Đen Sĩ (士)</option>
+            <option value="bE">Đen Tượng (象)</option>
+            <option value="bH">Đen Mã (馬)</option>
+            <option value="bR">Đen Xe (車)</option>
+            <option value="bC">Đen Pháo (砲)</option>
+            <option value="bP">Đen Tốt (卒)</option>
+          </select>
+          <select id="puzzleTurn" onchange="syncPuzzleTurn()">
+            <option value="r" selected>Đỏ đi trước</option>
+            <option value="b">Đen đi trước</option>
+          </select>
+        </div>
+
+        <div class="puzzle-row">
+          <input id="fenInput" type="text" placeholder="Nhập hoặc xuất mã FEN...">
+          <button type="button" onclick="applyFenInput()">Nạp FEN</button>
+          <button type="button" onclick="copyFen()">Xuất FEN</button>
+        </div>
+
+        <div class="puzzle-row">
+          <button type="button" onclick="analyzePuzzle()">Phân tích thế cờ</button>
+          <button type="button" onclick="applySuggestedMove()">Đi nước gợi ý</button>
+          <button type="button" onclick="savePuzzleToLibrary()">Lưu thế cờ</button>
+          <select id="puzzleLibrary" onchange="loadSavedPuzzle()">
+            <option value="">-- Thư viện thế cờ --</option>
+          </select>
+        </div>
+      </div>
+
       <div class="board-wrap">
         <div class="board" id="board"></div>
       </div>
