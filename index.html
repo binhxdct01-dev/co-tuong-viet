@@ -14,82 +14,88 @@
   <main class="container">
     <header>
       <h1>♟ CỜ TƯỚNG VIỆT</h1>
-      <p>Học cờ · Chơi cờ · Phân tích cờ thế</p>
     </header>
 
     <nav class="menu">
-      <button type="button" onclick="setMode('human')">Hai người chơi</button>
-      <button type="button" onclick="setMode('computer')">Đấu với máy</button>
-      <button type="button" onclick="setMode('lesson')">Học chơi cờ</button>
+      <button type="button" onclick="setMode('human')">2 người</button>
+      <button type="button" onclick="setMode('computer')">Đấu máy</button>
+      <button type="button" onclick="setMode('lesson')">Học cờ</button>
       <button type="button" onclick="setMode('analysis')">Cờ thế</button>
     </nav>
 
     <section class="game-card">
-      <h2 id="modeTitle">Hai người chơi</h2>
-      <div class="status" id="status">Quân Đỏ đi trước</div>
+      <div class="top-status">
+        <span id="modeTitle">2 người</span>
+        <span class="status" id="status">Quân Đỏ đi trước</span>
+      </div>
 
       <div class="ai-bar" id="aiBar" style="display:none;">
-        <label>Cấp:
-          <select id="aiLevel" onchange="saveSettings()">
-            <option value="1">1 - Rất dễ</option>
-            <option value="2" selected>2 - Dễ</option>
-            <option value="3">3 - Trung bình</option>
-            <option value="4">4 - Khá</option>
-            <option value="5">5 - Khó</option>
-            <option value="6">6 - Đại cao thủ</option>
-          </select>
-        </label>
-        <label>Phe bạn:
-          <select id="playerSide" onchange="onPlayerSideChange()">
-            <option value="r" selected>Đỏ (đi trước)</option>
-            <option value="b">Đen</option>
-          </select>
-        </label>
+        <select id="aiLevel" onchange="saveSettings()">
+          <option value="1">Cấp 1</option>
+          <option value="2" selected>Cấp 2</option>
+          <option value="3">Cấp 3</option>
+          <option value="4">Cấp 4</option>
+          <option value="5">Cấp 5</option>
+          <option value="6">Cấp 6</option>
+        </select>
+        <select id="playerSide" onchange="onPlayerSideChange()">
+          <option value="r" selected>Đỏ</option>
+          <option value="b">Đen</option>
+        </select>
         <button type="button" onclick="requestHint()">Gợi ý</button>
-        <button type="button" onclick="saveGameLocal()">Lưu ván</button>
-        <button type="button" onclick="loadGameLocal()">Tiếp tục</button>
+        <button type="button" onclick="saveGameLocal()">Lưu</button>
+        <button type="button" onclick="loadGameLocal()">Mở</button>
       </div>
 
       <div class="puzzle-bar" id="puzzleBar" style="display:none;">
         <div class="puzzle-row">
-          <button type="button" onclick="clearPuzzleBoard()">Bàn trống</button>
-          <button type="button" onclick="loadDefaultPuzzle()">Thế mẫu</button>
-          <select id="puzzleTool">
-            <option value="move">Di chuyển / Chơi</option>
-            <option value="erase">Xóa quân</option>
-            <option value="rK">Đỏ Tướng (帥)</option>
-            <option value="rA">Đỏ Sĩ (仕)</option>
-            <option value="rE">Đỏ Tượng (相)</option>
-            <option value="rH">Đỏ Mã (傌)</option>
-            <option value="rR">Đỏ Xe (俥)</option>
-            <option value="rC">Đỏ Pháo (炮)</option>
-            <option value="rP">Đỏ Tốt (兵)</option>
-            <option value="bK">Đen Tướng (將)</option>
-            <option value="bA">Đen Sĩ (士)</option>
-            <option value="bE">Đen Tượng (象)</option>
-            <option value="bH">Đen Mã (馬)</option>
-            <option value="bR">Đen Xe (車)</option>
-            <option value="bC">Đen Pháo (砲)</option>
-            <option value="bP">Đen Tốt (卒)</option>
-          </select>
+          <button type="button" onclick="clearPuzzleBoard()">Trống</button>
+          <button type="button" onclick="loadDefaultPuzzle()">Mẫu</button>
+          <button type="button" id="toolMoveBtn" class="tool-btn active" onclick="setPuzzleTool('move')">Đi</button>
+          <button type="button" id="toolEraseBtn" class="tool-btn" onclick="setPuzzleTool('erase')">Xóa</button>
           <select id="puzzleTurn" onchange="syncPuzzleTurn()">
-            <option value="r" selected>Đỏ đi trước</option>
-            <option value="b">Đen đi trước</option>
+            <option value="r" selected>Đỏ đi</option>
+            <option value="b">Đen đi</option>
           </select>
+          <button type="button" onclick="openFenPrompt()">FEN</button>
         </div>
 
-        <div class="puzzle-row">
-          <input id="fenInput" type="text" placeholder="Nhập hoặc xuất mã FEN...">
-          <button type="button" onclick="applyFenInput()">Nạp FEN</button>
-          <button type="button" onclick="copyFen()">Xuất FEN</button>
+        <div class="piece-palette">
+          <div class="palette-group red-group">
+            <button type="button" class="palette-piece red" data-tool="rK" onclick="setPuzzleTool('rK')">帥</button>
+            <button type="button" class="palette-piece red" data-tool="rA" onclick="setPuzzleTool('rA')">仕</button>
+            <button type="button" class="palette-piece red" data-tool="rE" onclick="setPuzzleTool('rE')">相</button>
+            <button type="button" class="palette-piece red" data-tool="rH" onclick="setPuzzleTool('rH')">傌</button>
+            <button type="button" class="palette-piece red" data-tool="rR" onclick="setPuzzleTool('rR')">俥</button>
+            <button type="button" class="palette-piece red" data-tool="rC" onclick="setPuzzleTool('rC')">炮</button>
+            <button type="button" class="palette-piece red" data-tool="rP" onclick="setPuzzleTool('rP')">兵</button>
+          </div>
+          <div class="palette-group black-group">
+            <button type="button" class="palette-piece black" data-tool="bK" onclick="setPuzzleTool('bK')">將</button>
+            <button type="button" class="palette-piece black" data-tool="bA" onclick="setPuzzleTool('bA')">士</button>
+            <button type="button" class="palette-piece black" data-tool="bE" onclick="setPuzzleTool('bE')">象</button>
+            <button type="button" class="palette-piece black" data-tool="bH" onclick="setPuzzleTool('bH')">馬</button>
+            <button type="button" class="palette-piece black" data-tool="bR" onclick="setPuzzleTool('bR')">車</button>
+            <button type="button" class="palette-piece black" data-tool="bC" onclick="setPuzzleTool('bC')">砲</button>
+            <button type="button" class="palette-piece black" data-tool="bP" onclick="setPuzzleTool('bP')">卒</button>
+          </div>
         </div>
 
+        <select id="puzzleTool" style="display:none;">
+          <option value="move" selected>move</option>
+          <option value="erase">erase</option>
+          <option value="rK">rK</option><option value="rA">rA</option><option value="rE">rE</option>
+          <option value="rH">rH</option><option value="rR">rR</option><option value="rC">rC</option><option value="rP">rP</option>
+          <option value="bK">bK</option><option value="bA">bA</option><option value="bE">bE</option>
+          <option value="bH">bH</option><option value="bR">bR</option><option value="bC">bC</option><option value="bP">bP</option>
+        </select>
+
         <div class="puzzle-row">
-          <button type="button" onclick="analyzePuzzle()">Phân tích thế cờ</button>
-          <button type="button" onclick="applySuggestedMove()">Đi nước gợi ý</button>
-          <button type="button" onclick="savePuzzleToLibrary()">Lưu thế cờ</button>
+          <button type="button" onclick="analyzePuzzle()">Phân tích</button>
+          <button type="button" onclick="applySuggestedMove()">Đi gợi ý</button>
+          <button type="button" onclick="savePuzzleToLibrary()">Lưu thế</button>
           <select id="puzzleLibrary" onchange="loadSavedPuzzle()">
-            <option value="">-- Thư viện thế cờ --</option>
+            <option value="">Thư viện (0)</option>
           </select>
         </div>
       </div>
@@ -97,7 +103,7 @@
       <div class="lesson-bar" id="lessonBar" style="display:none;">
         <div class="lesson-top">
           <select id="lessonSelect" onchange="selectLesson(this.value)"></select>
-          <span id="lessonProgress" class="lesson-badge">0/12 hoàn thành</span>
+          <span id="lessonProgress" class="lesson-badge">0/12</span>
         </div>
         <p id="lessonGuide" class="lesson-guide"></p>
         <div class="lesson-quiz" id="lessonQuiz"></div>
@@ -110,17 +116,10 @@
       <div class="controls">
         <button type="button" onclick="newGame()">Chơi lại</button>
         <button type="button" onclick="undoMove()">Đi lại</button>
-        <button type="button" onclick="flipBoard()">Đảo bàn cờ</button>
+        <button type="button" onclick="flipBoard()">Đảo cờ</button>
       </div>
-    </section>
 
-    <section class="info">
-      <h3>Hướng dẫn</h3>
-      <p>
-        Chọn một quân cờ. Những vị trí hợp lệ sẽ được đánh dấu màu xanh.
-        Chạm vào vị trí muốn di chuyển quân.
-      </p>
-      <p id="message"></p>
+      <p class="msg-line" id="message"></p>
     </section>
   </main>
 
