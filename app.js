@@ -35,7 +35,7 @@ let currentFen = "";
 
 let aiWorker = null;
 let aiThinking = false;
-let pendingRequestType = null; // "ai" | "hint" | "puzzle"
+let pendingRequestType = null;
 let suggestedMove = null;
 
 function cloneBoard(b) {
@@ -71,26 +71,8 @@ function ensureWorker() {
   aiWorker = new Worker("ai-worker.js");
   aiWorker.onmessage = (e) => {
     const type = pendingRequestType;
-    pendingRequestType = null;
-    aiThinking = false;
-
     const m = e.data && e.data.move;
-    if (!m) {
-      renderBoard();
-      return;
-    }
-
-    if (type === "hint" || type === "puzzle") {
-      suggestedMove = m;
-      const prefix = type === "puzzle" ? "Gợi ý thế cờ" : "Gợi ý";
-      setMessage(`${prefix}: (${m.fr + 1},${m.fc + 1}) → (${m.tr + 1},${m.tc + 1})`);
-      renderBoard();
-      return;
-    }
-
-    if (currentMode === "computer" && !gameOver) {
-      executeMove(m.fr, m.fc, m.tr, m.tc);
-    }
+    finishEngineMove(type, m, "AI");
   };
   aiWorker.onerror = () => {
     pendingRequestType = null;
@@ -133,7 +115,6 @@ async function runEngineMove({ requestType, sideForSearch, level, hintOnly, stat
 
   const snapshot = cloneBoard(boardState);
 
-  // 1. Ưu tiên Fairy-Stockfish WASM (+ NNUE) nếu đã sẵn sàng
   if (window.XiangqiFsEngine && window.XiangqiFsEngine.isReady()) {
     try {
       const fsMove = await window.XiangqiFsEngine.searchBestMove({
@@ -146,12 +127,9 @@ async function runEngineMove({ requestType, sideForSearch, level, hintOnly, stat
         finishEngineMove(requestType, fsMove, "NNUE");
         return;
       }
-    } catch (_) {
-      // Rơi xuống fallback JS Worker bên dưới
-    }
+    } catch (_) {}
   }
 
-  // 2. Fallback về ai-worker.js
   ensureWorker();
   if (!aiWorker) {
     pendingRequestType = null;
@@ -420,4 +398,287 @@ function onPlayerSideChange() {
 function undoMove() {
   if (!historyStack.length || aiThinking) return;
   let prev = historyStack.pop();
-  if (currentMode === "computer" && history
+  if (currentMode === "computer" && historyStack.length > 0 && prev.turn !== getPlayerSide()) {
+    prev = historyStack.pop();
+  }
+  boardState = prev.board;
+  turn = prev.turn;
+  capturedByRed = prev.capturedByRed;
+  capturedByBlack = prev.capturedByBlack;
+  selected = null;
+  suggestedMove = null;
+  gameOver = false;
+  renderBoard();
+}
+
+function flipBoard() {
+  flipped = !flipped;
+  renderBoard();
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  aiThinking = false;
+  pendingRequestType = null;
+  suggestedMove = null;
+  selected = null;
+
+  document.getElementById("aiBar").style.display = mode === "computer" ? "flex" : "none";
+  document.getElementById("puzzleBar").style.display = mode === "analysis" ? "flex" : "none";
+  document.getElementById("lessonBar").style.display = mode === "lesson" ? "flex" : "none";
+
+  const titles = { human: "2 người", computer: "Đấu máy", lesson: "Học cờ", analysis: "Cờ thế" };
+  document.getElementById("modeTitle").textContent = titles[mode] || "2 người";
+  flipped = (mode === "computer" && getPlayerSide() === "b");
+
+  if (mode === "analysis") {
+    refreshPuzzleLibrarySelect();
+    setPuzzleTool("move");
+    renderBoard();
+    return;
+  }
+
+  if (mode === "lesson") {
+    populateLessonSelect();
+    selectLesson(currentLessonId);
+    return;
+  }
+
+  renderBoard();
+}
+
+function saveGameLocal() {
+  localStorage.setItem(SAVE_KEY, JSON.stringify({
+    boardState, turn, capturedByRed, capturedByBlack, currentMode,
+    playerSide: getPlayerSide(),
+    level: document.getElementById("aiLevel")?.value || "2"
+  }));
+  setMessage("Đã lưu ván.");
+}
+
+function loadGameLocal() {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (!raw) return alert("Chưa có ván lưu.");
+  const d = JSON.parse(raw);
+  boardState = d.boardState;
+  turn = d.turn;
+  capturedByRed = d.capturedByRed || [];
+  capturedByBlack = d.capturedByBlack || [];
+  selected = null;
+  suggestedMove = null;
+  aiThinking = false;
+  pendingRequestType = null;
+  gameOver = false;
+  if (d.playerSide && document.getElementById("playerSide")) document.getElementById("playerSide").value = d.playerSide;
+  if (d.level && document.getElementById("aiLevel")) document.getElementById("aiLevel").value = d.level;
+  setMode(d.currentMode || "computer");
+}
+
+function setPuzzleTool(tool) {
+  const sel = document.getElementById("puzzleTool");
+  if (sel) sel.value = tool;
+  document.getElementById("toolMoveBtn")?.classList.toggle("active", tool === "move");
+  document.getElementById("toolEraseBtn")?.classList.toggle("active", tool === "erase");
+  document.querySelectorAll(".palette-piece").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tool === tool);
+  });
+  if (tool === "move") setMessage("Chạm quân để đi thử.");
+  else if (tool === "erase") setMessage("Chạm ô để xóa quân.");
+  else setMessage(`Đặt ${PIECE_NAMES[tool] || tool}: chạm lên bàn cờ.`);
+}
+
+function boardToFen(board, side) {
+  const map = {
+    rK: "K", rA: "A", rE: "B", rH: "N", rR: "R", rC: "C", rP: "P",
+    bK: "k", bA: "a", bE: "b", bH: "n", bR: "r", bC: "c", bP: "p"
+  };
+  const rows = board.map(row => {
+    let empty = 0, out = "";
+    for (const cell of row) {
+      if (!cell) empty++;
+      else {
+        if (empty) { out += empty; empty = 0; }
+        out += map[cell] || "";
+      }
+    }
+    if (empty) out += empty;
+    return out;
+  });
+  return `${rows.join("/")} ${side}`;
+}
+
+function fenToBoard(fenStr) {
+  const parts = String(fenStr || "").trim().split(/\s+/);
+  const rows = parts[0].split("/");
+  if (rows.length !== 10) throw new Error("FEN cần đủ 10 hàng.");
+  const rev = {
+    K: "rK", A: "rA", B: "rE", N: "rH", R: "rR", C: "rC", P: "rP",
+    k: "bK", a: "bA", b: "bE", n: "bH", r: "bR", c: "bC", p: "bP"
+  };
+  const grid = rows.map(rStr => {
+    const row = [];
+    for (const ch of rStr) {
+      if (/[1-9]/.test(ch)) {
+        const n = Number(ch);
+        for (let i = 0; i < n; i++) row.push(null);
+      } else if (rev[ch]) {
+        row.push(rev[ch]);
+      } else {
+        throw new Error(`Ký tự FEN không hợp lệ: ${ch}`);
+      }
+    }
+    if (row.length !== 9) throw new Error("Mỗi hàng FEN cần đúng 9 cột.");
+    return row;
+  });
+  return { board: grid, turn: parts[1] === "b" ? "b" : "r" };
+}
+
+function syncFenState() {
+  currentFen = boardToFen(boardState, turn);
+}
+
+function openFenPrompt() {
+  syncFenState();
+  navigator.clipboard?.writeText(currentFen).catch(() => {});
+  const input = prompt("FEN hiện tại (đã copy). Dán FEN khác để nạp:", currentFen);
+  if (!input || input.trim() === currentFen) return;
+  try {
+    const parsed = fenToBoard(input);
+    boardState = parsed.board;
+    turn = parsed.turn;
+    selected = null;
+    suggestedMove = null;
+    historyStack = [];
+    gameOver = false;
+    renderBoard();
+    setMessage("Đã nạp FEN.");
+  } catch (err) {
+    alert(err.message || "FEN không hợp lệ.");
+  }
+}
+
+function clearPuzzleBoard() {
+  boardState = Array.from({ length: 10 }, () => Array(9).fill(null));
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
+}
+
+function loadDefaultPuzzle() {
+  const parsed = fenToBoard(SAMPLE_PUZZLE_FEN);
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
+}
+
+function syncPuzzleTurn() {
+  turn = document.getElementById("puzzleTurn")?.value || "r";
+  suggestedMove = null;
+  renderBoard();
+}
+
+function validatePuzzlePosition() {
+  let rKings = 0, bKings = 0;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (boardState[r][c] === "rK") rKings++;
+      if (boardState[r][c] === "bK") bKings++;
+    }
+  }
+  if (rKings !== 1 || bKings !== 1) return "Cần đúng 1 Tướng Đỏ và 1 Tướng Đen.";
+  if (XiangqiRules.isInCheck(boardState, turn === "r" ? "b" : "r")) {
+    return "Bên vừa đi không thể để lộ Tướng.";
+  }
+  return null;
+}
+
+function analyzePuzzle() {
+  if (aiThinking) return;
+  const err = validatePuzzlePosition();
+  if (err) return setMessage(err);
+
+  runEngineMove({
+    requestType: "puzzle",
+    sideForSearch: turn,
+    level: 5,
+    hintOnly: true,
+    statusText: "Đang phân tích..."
+  });
+}
+
+function applySuggestedMove() {
+  if (!suggestedMove || aiThinking) return setMessage("Bấm 'Phân tích' trước.");
+  const m = suggestedMove;
+  executeMove(m.fr, m.fc, m.tr, m.tc);
+  analyzePuzzle();
+}
+
+function refreshPuzzleLibrarySelect() {
+  const sel = document.getElementById("puzzleLibrary");
+  if (!sel) return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  sel.innerHTML = `<option value="">Thư viện (${list.length})</option>` +
+    list.map((p, i) => `<option value="${i}">${p.name}</option>`).join("");
+}
+
+function savePuzzleToLibrary() {
+  const fen = boardToFen(boardState, turn);
+  const name = prompt("Tên thế cờ:", `Thế #${Date.now().toString().slice(-4)}`);
+  if (!name) return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  list.unshift({ name, fen });
+  localStorage.setItem(PUZZLE_LIB_KEY, JSON.stringify(list.slice(0, 30)));
+  refreshPuzzleLibrarySelect();
+  setMessage(`Đã lưu "${name}".`);
+}
+
+function loadSavedPuzzle() {
+  const sel = document.getElementById("puzzleLibrary");
+  if (!sel || sel.value === "") return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  const item = list[Number(sel.value)];
+  if (!item) return;
+  const parsed = fenToBoard(item.fen);
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
+}
+
+function populateLessonSelect() {
+  const sel = document.getElementById("lessonSelect");
+  if (!sel || typeof XiangqiLessons === "undefined") return;
+  const done = new Set(XiangqiLessons.loadProgress());
+  sel.innerHTML = XiangqiLessons.all.map(l =>
+    `<option value="${l.id}">${done.has(l.id) ? "✓ " : ""}${l.title}</option>`
+  ).join("");
+  sel.value = String(currentLessonId);
+  document.getElementById("lessonProgress").textContent = `${done.size}/${XiangqiLessons.all.length}`;
+}
+
+function renderLessonQuiz(lesson) {
+  const box = document.getElementById("lessonQuiz");
+  if (!box || !lesson.quiz) return;
+  const done = new Set(XiangqiLessons.loadProgress()).has(lesson.id);
+  box.innerHTML = `
+    <div><strong>Quiz:</strong> ${lesson.quiz.question} ${done ? '<span style="color:#34d399;">✓</span>' : ""}</div>
+    <div class="lesson-quiz-options">
+      ${lesson.quiz.options.map((opt, idx) =>
+        `<button type="button" onclick="answerLessonQuiz(${lesson.id}, ${idx})">${opt}</button>`
+      ).join("")}
+    </div>
+    <div id="lessonQuizResult" style="color:#ffd56b;"></div>
+  `;
+}
+
+function answerLessonQuiz(lessonId, choiceIdx) {
+  const lesson = XiangqiLessons.
