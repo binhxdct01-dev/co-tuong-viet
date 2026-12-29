@@ -18,6 +18,8 @@ const INITIAL_BOARD = [
 
 const SAVE_KEY = "cotuong_viet_save_v1";
 const SETTINGS_KEY = "cotuong_viet_settings_v1";
+const PUZZLE_LIB_KEY = "cotuong_viet_puzzles_v1";
+const SAMPLE_PUZZLE_FEN = "4k4/9/9/9/9/9/9/4R4/4R4/3K5 r";
 
 let boardState = [];
 let turn = "r";
@@ -31,7 +33,7 @@ let currentMode = "human";
 
 let aiWorker = null;
 let aiThinking = false;
-let pendingRequestType = null; // "ai" | "hint"
+let pendingRequestType = null; // "ai" | "hint" | "puzzle"
 let suggestedMove = null;
 
 function cloneBoard(b) {
@@ -73,7 +75,7 @@ function ensureWorker() {
       return;
     }
 
-    if (type === "hint") {
+    if (type === "hint" || type === "puzzle") {
       suggestedMove = m;
       document.getElementById("message").textContent =
         `Gợi ý: (${m.fr + 1},${m.fc + 1}) → (${m.tr + 1},${m.tc + 1}) (điểm ${e.data.score ?? 0})`;
@@ -155,6 +157,34 @@ function buildBoardSvg() {
   return `<svg class="board-grid-svg" viewBox="0 0 90 100" preserveAspectRatio="none">${lines}${riverText}</svg>`;
 }
 
+function renderHintArrow(boardEl) {
+  if (!suggestedMove) return;
+  const fr = flipped ? 9 - suggestedMove.fr : suggestedMove.fr;
+  const fc = flipped ? 8 - suggestedMove.fc : suggestedMove.fc;
+  const tr = flipped ? 9 - suggestedMove.tr : suggestedMove.tr;
+  const tc = flipped ? 8 - suggestedMove.tc : suggestedMove.tc;
+
+  const x1 = 5 + fc * 10;
+  const y1 = 5 + fr * 10;
+  const x2 = 5 + tc * 10;
+  const y2 = 5 + tr * 10;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "board-arrow-svg");
+  svg.setAttribute("viewBox", "0 0 90 100");
+  svg.innerHTML = `
+    <defs>
+      <marker id="arrowHead" markerWidth="4.5" markerHeight="4.5" refX="3.2" refY="2.25" orient="auto">
+        <polygon points="0 0, 4.5 2.25, 0 4.5" fill="#f59e0b" />
+      </marker>
+    </defs>
+    <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+      stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"
+      opacity="0.92" marker-end="url(#arrowHead)" />
+  `;
+  boardEl.appendChild(svg);
+}
+
 function renderBoard() {
   const boardEl = document.getElementById("board");
   boardEl.innerHTML = buildBoardSvg();
@@ -197,6 +227,7 @@ function renderBoard() {
   }
 
   boardEl.appendChild(piecesLayer);
+  renderHintArrow(boardEl);
 
   const inCheck = XiangqiRules.isInCheck(boardState, turn);
   const canMove = XiangqiRules.hasAnyLegalMove(boardState, turn);
@@ -209,6 +240,7 @@ function renderBoard() {
       ? "Quân Đen thắng (Chiếu bí / Hết nước)"
       : "Quân Đỏ thắng (Chiếu bí / Hết nước)";
     msgEl.textContent = "Ván cờ đã kết thúc. Bấm Chơi lại để bắt đầu ván mới.";
+    if (currentMode === "analysis") syncFenBox();
     return;
   }
 
@@ -221,6 +253,11 @@ function renderBoard() {
     msgEl.textContent =
       `Đỏ đã ăn: ${capturedByRed.map(k => PIECE_NAMES[k]).join(" ") || "—"} | ` +
       `Đen đã ăn: ${capturedByBlack.map(k => PIECE_NAMES[k]).join(" ") || "—"}`;
+  }
+
+  if (currentMode === "analysis") {
+    syncFenBox();
+    if (document.getElementById("puzzleTurn")) document.getElementById("puzzleTurn").value = turn;
   }
 
   maybeTriggerAI();
@@ -248,7 +285,27 @@ function executeMove(fr, fc, tr, tc) {
 }
 
 function onSquareClick(r, c) {
-  if (gameOver || aiThinking) return;
+  if (aiThinking) return;
+
+  if (currentMode === "analysis") {
+    const tool = document.getElementById("puzzleTool")?.value || "move";
+    if (tool !== "move") {
+      historyStack.push({
+        board: cloneBoard(boardState),
+        turn,
+        capturedByRed: capturedByRed.slice(),
+        capturedByBlack: capturedByBlack.slice()
+      });
+      boardState[r][c] = tool === "erase" ? null : tool;
+      selected = null;
+      suggestedMove = null;
+      gameOver = false;
+      renderBoard();
+      return;
+    }
+  }
+
+  if (gameOver) return;
   if (currentMode === "computer" && turn !== getPlayerSide()) return;
 
   const code = boardState[r][c];
@@ -331,7 +388,9 @@ function setMode(mode) {
   suggestedMove = null;
 
   const aiBar = document.getElementById("aiBar");
+  const puzzleBar = document.getElementById("puzzleBar");
   if (aiBar) aiBar.style.display = mode === "computer" ? "flex" : "none";
+  if (puzzleBar) puzzleBar.style.display = mode === "analysis" ? "flex" : "none";
 
   const titles = {
     human: "Hai người chơi",
@@ -341,6 +400,11 @@ function setMode(mode) {
   };
   document.getElementById("modeTitle").textContent = titles[mode] || "Hai người chơi";
   flipped = (mode === "computer" && getPlayerSide() === "b");
+
+  if (mode === "analysis") {
+    refreshPuzzleLibrarySelect();
+    syncFenBox();
+  }
   renderBoard();
 }
 
@@ -369,6 +433,183 @@ function loadGameLocal() {
   if (d.playerSide && document.getElementById("playerSide")) document.getElementById("playerSide").value = d.playerSide;
   if (d.level && document.getElementById("aiLevel")) document.getElementById("aiLevel").value = d.level;
   setMode(d.currentMode || "computer");
+}
+
+/* ====== CỜ THẾ / FEN / THƯ VIỆN ====== */
+function boardToFen(board, side) {
+  const map = {
+    rK: "K", rA: "A", rE: "B", rH: "N", rR: "R", rC: "C", rP: "P",
+    bK: "k", bA: "a", bE: "b", bH: "n", bR: "r", bC: "c", bP: "p"
+  };
+  const rows = board.map(row => {
+    let empty = 0, out = "";
+    for (const cell of row) {
+      if (!cell) empty++;
+      else {
+        if (empty) { out += empty; empty = 0; }
+        out += map[cell] || "";
+      }
+    }
+    if (empty) out += empty;
+    return out;
+  });
+  return `${rows.join("/")} ${side}`;
+}
+
+function fenToBoard(fenStr) {
+  const parts = String(fenStr || "").trim().split(/\s+/);
+  const rows = parts[0].split("/");
+  if (rows.length !== 10) throw new Error("FEN cần đủ 10 hàng.");
+  const rev = {
+    K: "rK", A: "rA", B: "rE", N: "rH", R: "rR", C: "rC", P: "rP",
+    k: "bK", a: "bA", b: "bE", n: "bH", r: "bR", c: "bC", p: "bP"
+  };
+  const grid = rows.map(rStr => {
+    const row = [];
+    for (const ch of rStr) {
+      if (/[1-9]/.test(ch)) {
+        const n = Number(ch);
+        for (let i = 0; i < n; i++) row.push(null);
+      } else if (rev[ch]) {
+        row.push(rev[ch]);
+      } else {
+        throw new Error(`Ký tự FEN không hợp lệ: ${ch}`);
+      }
+    }
+    if (row.length !== 9) throw new Error("Mỗi hàng FEN cần đúng 9 cột.");
+    return row;
+  });
+  const side = parts[1] === "b" ? "b" : "r";
+  return { board: grid, turn: side };
+}
+
+function syncFenBox() {
+  const el = document.getElementById("fenInput");
+  if (el) el.value = boardToFen(boardState, turn);
+}
+
+function clearPuzzleBoard() {
+  boardState = Array.from({ length: 10 }, () => Array(9).fill(null));
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
+}
+
+function loadDefaultPuzzle() {
+  const parsed = fenToBoard(SAMPLE_PUZZLE_FEN);
+  boardState = parsed.board;
+  turn = parsed.turn;
+  selected = null;
+  suggestedMove = null;
+  historyStack = [];
+  gameOver = false;
+  renderBoard();
+}
+
+function syncPuzzleTurn() {
+  turn = document.getElementById("puzzleTurn")?.value || "r";
+  suggestedMove = null;
+  renderBoard();
+}
+
+function applyFenInput() {
+  try {
+    const raw = document.getElementById("fenInput")?.value || "";
+    const parsed = fenToBoard(raw);
+    boardState = parsed.board;
+    turn = parsed.turn;
+    selected = null;
+    suggestedMove = null;
+    historyStack = [];
+    gameOver = false;
+    renderBoard();
+    document.getElementById("message").textContent = "Đã nạp thế cờ từ FEN.";
+  } catch (err) {
+    alert(err.message || "FEN không hợp lệ.");
+  }
+}
+
+function copyFen() {
+  const fen = boardToFen(boardState, turn);
+  if (document.getElementById("fenInput")) document.getElementById("fenInput").value = fen;
+  navigator.clipboard?.writeText(fen).catch(() => {});
+  document.getElementById("message").textContent = "Đã xuất FEN: " + fen;
+}
+
+function validatePuzzlePosition() {
+  let rKings = 0, bKings = 0;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (boardState[r][c] === "rK") rKings++;
+      if (boardState[r][c] === "bK") bKings++;
+    }
+  }
+  if (rKings !== 1 || bKings !== 1) return "Thế cờ cần có đúng 1 Tướng Đỏ và 1 Tướng Đen.";
+  if (XiangqiRules.isInCheck(boardState, turn === "r" ? "b" : "r")) {
+    return "Bên vừa đi không thể đang để lộ Tướng bị ăn.";
+  }
+  return null;
+}
+
+function analyzePuzzle() {
+  if (aiThinking) return;
+  const err = validatePuzzlePosition();
+  if (err) {
+    document.getElementById("message").textContent = err;
+    return;
+  }
+  ensureWorker();
+  if (!aiWorker) return;
+  aiThinking = true;
+  pendingRequestType = "puzzle";
+  document.getElementById("status").textContent = "Đang phân tích thế cờ...";
+  aiWorker.postMessage({
+    board: cloneBoard(boardState),
+    aiSide: turn,
+    level: 5,
+    hintOnly: true
+  });
+}
+
+function applySuggestedMove() {
+  if (!suggestedMove || aiThinking) {
+    document.getElementById("message").textContent = "Hãy bấm 'Phân tích thế cờ' trước.";
+    return;
+  }
+  const m = suggestedMove;
+  executeMove(m.fr, m.fc, m.tr, m.tc);
+  analyzePuzzle();
+}
+
+function refreshPuzzleLibrarySelect() {
+  const sel = document.getElementById("puzzleLibrary");
+  if (!sel) return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  sel.innerHTML = `<option value="">-- Thư viện thế cờ (${list.length}) --</option>` +
+    list.map((p, i) => `<option value="${i}">${p.name}</option>`).join("");
+}
+
+function savePuzzleToLibrary() {
+  const fen = boardToFen(boardState, turn);
+  const name = prompt("Đặt tên thế cờ:", `Thế cờ #${Date.now().toString().slice(-4)}`);
+  if (!name) return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  list.unshift({ name, fen });
+  localStorage.setItem(PUZZLE_LIB_KEY, JSON.stringify(list.slice(0, 30)));
+  refreshPuzzleLibrarySelect();
+  document.getElementById("message").textContent = `Đã lưu "${name}".`;
+}
+
+function loadSavedPuzzle() {
+  const sel = document.getElementById("puzzleLibrary");
+  if (!sel || sel.value === "") return;
+  const list = JSON.parse(localStorage.getItem(PUZZLE_LIB_KEY) || "[]");
+  const item = list[Number(sel.value)];
+  if (!item) return;
+  document.getElementById("fenInput").value = item.fen;
+  applyFenInput();
 }
 
 loadSettings();
