@@ -1,1 +1,19 @@
-
+{
+  "name": "Cờ Tướng Việt",
+  "short_name": "Cờ Tướng",
+  "description": "Học cờ, đấu với máy 6 cấp độ và phân tích cờ thế",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#173d32",
+  "theme_color": "#173d32",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
