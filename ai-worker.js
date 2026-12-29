@@ -1,186 +1,508 @@
-const PIECE_VAL = { K: 10000, R: 900, C: 450, H: 400, E: 200, A: 200, P: 100 };
-
-const LEVEL_CFG = {
-  1: { maxDepth: 1, timeMs: 200,  noise: 0.55, topK: 6 },
-  2: { maxDepth: 2, timeMs: 400,  noise: 0.35, topK: 4 },
-  3: { maxDepth: 3, timeMs: 800,  noise: 0.18, topK: 3 },
-  4: { maxDepth: 3, timeMs: 1500, noise: 0.08, topK: 2 },
-  5: { maxDepth: 4, timeMs: 2500, noise: 0.03, topK: 2 },
-  6: { maxDepth: 5, timeMs: 4500, noise: 0.0,  topK: 1 }
+const PIECE_VALUE = {
+  K: 10000,
+  R: 900,
+  C: 450,
+  H: 400,
+  E: 200,
+  A: 200,
+  P: 100
 };
 
-function inBounds(r, c) { return r >= 0 && r < 10 && c >= 0 && c < 9; }
-function sideOf(p) { return p ? p[0] : null; }
-function typeOf(p) { return p ? p[1] : null; }
-function inPalace(side, r, c) { return c >= 3 && c <= 5 && (side === "r" ? r >= 7 && r <= 9 : r >= 0 && r <= 2); }
+// Bảng thưởng vị trí theo góc nhìn quân Đỏ (r=0 trên cùng, r=9 dưới cùng)
+const PST_RED = {
+  P: [
+    [9, 9, 9, 11, 13, 11, 9, 9, 9],
+    [19, 24, 34, 42, 44, 42, 34, 24, 19],
+    [19, 24, 32, 37, 37, 37, 32, 24, 19],
+    [18, 22, 26, 30, 32, 30, 26, 22, 18],
+    [16, 20, 24, 28, 30, 28, 24, 20, 16],
+    [4, 0, 8, 0, 12, 0, 8, 0, 4],
+    [2, 0, 4, 0, 8, 0, 4, 0, 2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  ],
+  R: [
+    [14, 14, 12, 18, 16, 18, 12, 14, 14],
+    [16, 20, 18, 24, 26, 24, 18, 20, 16],
+    [12, 12, 12, 18, 18, 18, 12, 12, 12],
+    [12, 18, 16, 22, 22, 22, 16, 18, 12],
+    [12, 14, 12, 18, 18, 18, 12, 14, 12],
+    [12, 16, 14, 20, 20, 20, 14, 16, 12],
+    [6, 10, 8, 14, 14, 14, 8, 10, 6],
+    [4, 8, 6, 14, 12, 14, 6, 8, 4],
+    [8, 4, 8, 16, 8, 16, 8, 4, 8],
+    [-2, 10, 6, 14, 12, 14, 6, 10, -2]
+  ],
+  C: [
+    [6, 4, 0, -10, -12, -10, 0, 4, 6],
+    [2, 2, 0, -4, -14, -4, 0, 2, 2],
+    [2, 2, 0, -10, -8, -10, 0, 2, 2],
+    [0, 0, -2, 4, 10, 4, -2, 0, 0],
+    [0, 0, 0, 2, 8, 2, 0, 0, 0],
+    [-2, 0, 4, 2, 6, 2, 4, 0, -2],
+    [0, 0, 2, 6, 6, 6, 2, 0, 0],
+    [0, 2, 4, 6, 6, 6, 4, 2, 0],
+    [4, 0, 8, 6, 10, 6, 8, 0, 4],
+    [0, 2, 1, 1, 0, 1, 1, 2, 0]
+  ],
+  H: [
+    [4, 8, 16, 12, 4, 12, 16, 8, 4],
+    [4, 10, 28, 16, 8, 16, 28, 10, 4],
+    [12, 14, 16, 20, 18, 20, 16, 14, 12],
+    [8, 24, 18, 24, 20, 24, 18, 24, 8],
+    [6, 16, 14, 18, 16, 18, 14, 16, 6],
+    [4, 12, 16, 14, 12, 14, 16, 12, 4],
+    [2, 6, 8, 6, 10, 6, 8, 6, 2],
+    [4, 2, 8, 8, 4, 8, 8, 2, 4],
+    [0, 2, 4, 4, -2, 4, 4, 2, 0],
+    [2, -4, 4, 0, -4, 0, 4, -4, 2]
+  ],
+  E: [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 2, 0, 0, 0, 2, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [-2, 0, 0, 0, 3, 0, 0, 0, -2],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, -2, 0, 0, 0, -2, 0, 0]
+  ],
+  A: [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 2, 0, 2, 0, 0, 0],
+    [0, 0, 0, 0, 4, 0, 0, 0, 0],
+    [0, 0, 0, 2, 0, 2, 0, 0, 0]
+  ],
+  K: [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, -2, -4, -2, 0, 0, 0],
+    [0, 0, 0, -2, -4, -2, 0, 0, 0],
+    [0, 0, 0, 1, 2, 1, 0, 0, 0]
+  ]
+};
 
-function findGeneral(board, side) {
-  const t = side + "K";
-  for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) if (board[r][c] === t) return { r, c };
+const LEVEL_CONFIG = {
+  1: { maxDepth: 1, timeMs: 120, noise: 180 },
+  2: { maxDepth: 2, timeMs: 250, noise: 90 },
+  3: { maxDepth: 3, timeMs: 550, noise: 35 },
+  4: { maxDepth: 3, timeMs: 1000, noise: 10 },
+  5: { maxDepth: 4, timeMs: 1800, noise: 0 },
+  6: { maxDepth: 5, timeMs: 2800, noise: 0 }
+};
+
+let searchDeadline = 0;
+let timeAborted = false;
+let tt = new Map();
+
+function inBounds(r, c) {
+  return r >= 0 && r < 10 && c >= 0 && c < 9;
+}
+
+function inPalace(side, r, c) {
+  if (c < 3 || c > 5) return false;
+  return side === "r" ? (r >= 7 && r <= 9) : (r >= 0 && r <= 2);
+}
+
+function boardKey(board, side) {
+  return side + "|" + board.map(row => row.map(v => v || ".").join("")).join("/");
+}
+
+function findKing(board, side) {
+  const target = side + "K";
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (board[r][c] === target) return { r, c };
+    }
+  }
   return null;
 }
 
-function generalsFacing(board) {
-  const rK = findGeneral(board, "r"), bK = findGeneral(board, "b");
-  if (!rK || !bK || rK.c !== bK.c) return false;
-  for (let r = Math.min(rK.r, bK.r) + 1; r < Math.max(rK.r, bK.r); r++) if (board[r][rK.c]) return false;
+function isKingFacing(board) {
+  const rk = findKing(board, "r");
+  const bk = findKing(board, "b");
+  if (!rk || !bk || rk.c !== bk.c) return false;
+  const c = rk.c;
+  const minR = Math.min(rk.r, bk.r);
+  const maxR = Math.max(rk.r, bk.r);
+  for (let r = minR + 1; r < maxR; r++) {
+    if (board[r][c]) return false;
+  }
   return true;
 }
 
-function pseudoMoves(board, r, c) {
-  const p = board[r][c];
-  if (!p) return [];
-  const side = sideOf(p), type = typeOf(p), out = [];
-  const push = (nr, nc) => {
-    if (!inBounds(nr, nc)) return;
-    const t = board[nr][nc];
-    if (!t || sideOf(t) !== side) out.push({ fr: r, fc: c, tr: nr, tc: nc, cap: t ? PIECE_VAL[typeOf(t)] : 0 });
+function getPseudoMovesForPiece(board, r, c) {
+  const code = board[r][c];
+  if (!code) return [];
+  const side = code[0];
+  const type = code[1];
+  const moves = [];
+
+  const pushIfValid = (tr, tc) => {
+    if (!inBounds(tr, tc)) return;
+    const dst = board[tr][tc];
+    if (!dst || dst[0] !== side) moves.push({ fr: r, fc: c, tr, tc, cap: dst || null });
   };
+
   if (type === "K") {
-    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) if (inPalace(side, r+dr, c+dc)) push(r+dr, c+dc);
+    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nr = r + dr, nc = c + dc;
+      if (inPalace(side, nr, nc)) pushIfValid(nr, nc);
+    }
   } else if (type === "A") {
-    for (const [dr, dc] of [[-1,-1],[-1,1],[1,-1],[1,1]]) if (inPalace(side, r+dr, c+dc)) push(r+dr, c+dc);
+    for (const [dr, dc] of [[1,1],[1,-1],[-1,1],[-1,-1]]) {
+      const nr = r + dr, nc = c + dc;
+      if (inPalace(side, nr, nc)) pushIfValid(nr, nc);
+    }
   } else if (type === "E") {
-    for (const [dr, dc] of [[-2,-2],[-2,2],[2,-2],[2,2]]) {
-      const nr = r+dr, nc = c+dc, mr = r+dr/2, mc = c+dc/2;
+    for (const [dr, dc] of [[2,2],[2,-2],[-2,2],[-2,-2]]) {
+      const nr = r + dr, nc = c + dc;
+      const mr = r + dr / 2, mc = c + dc / 2;
       if (!inBounds(nr, nc) || board[mr][mc]) continue;
-      if (!(side === "r" ? nr < 5 : nr > 4)) push(nr, nc);
+      if (side === "r" && nr < 5) continue;
+      if (side === "b" && nr > 4) continue;
+      pushIfValid(nr, nc);
     }
   } else if (type === "H") {
-    for (const [dr, dc, br, bc] of [[-2,-1,-1,0],[-2,1,-1,0],[2,-1,1,0],[2,1,1,0],[-1,-2,0,-1],[1,-2,0,-1],[-1,2,0,1],[1,2,0,1]]) {
-      if (inBounds(r+dr, c+dc) && !board[r+br][c+bc]) push(r+dr, c+dc);
+    const jumps = [
+      [-2,-1,-1,0],[-2,1,-1,0],[2,-1,1,0],[2,1,1,0],
+      [-1,-2,0,-1],[1,-2,0,-1],[-1,2,0,1],[1,2,0,1]
+    ];
+    for (const [dr, dc, br, bc] of jumps) {
+      const nr = r + dr, nc = c + dc;
+      if (!inBounds(nr, nc)) continue;
+      if (board[r + br][c + bc]) continue;
+      pushIfValid(nr, nc);
     }
   } else if (type === "R") {
-    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
-      let nr = r+dr, nc = c+dc;
+    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      let nr = r + dr, nc = c + dc;
       while (inBounds(nr, nc)) {
-        if (!board[nr][nc]) out.push({ fr: r, fc: c, tr: nr, tc: nc, cap: 0 });
-        else { if (sideOf(board[nr][nc]) !== side) out.push({ fr: r, fc: c, tr: nr, tc: nc, cap: PIECE_VAL[typeOf(board[nr][nc])] }); break; }
+        const dst = board[nr][nc];
+        if (!dst) {
+          moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
+        } else {
+          if (dst[0] !== side) moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: dst });
+          break;
+        }
         nr += dr; nc += dc;
       }
     }
   } else if (type === "C") {
-    for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
-      let nr = r+dr, nc = c+dc, jumped = false;
+    for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      let nr = r + dr, nc = c + dc;
+      let jumped = false;
       while (inBounds(nr, nc)) {
-        const t = board[nr][nc];
-        if (!jumped) { if (!t) out.push({ fr: r, fc: c, tr: nr, tc: nc, cap: 0 }); else jumped = true; }
-        else if (t) { if (sideOf(t) !== side) out.push({ fr: r, fc: c, tr: nr, tc: nc, cap: PIECE_VAL[typeOf(t)] }); break; }
+        const dst = board[nr][nc];
+        if (!jumped) {
+          if (!dst) moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
+          else jumped = true;
+        } else if (dst) {
+          if (dst[0] !== side) moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: dst });
+          break;
+        }
         nr += dr; nc += dc;
       }
     }
   } else if (type === "P") {
-    const fwd = side === "r" ? -1 : 1;
+    const dir = side === "r" ? -1 : 1;
+    pushIfValid(r + dir, c);
     const crossed = side === "r" ? r <= 4 : r >= 5;
-    push(r + fwd, c);
-    if (crossed) { push(r, c - 1); push(r, c + 1); }
+    if (crossed) {
+      pushIfValid(r, c - 1);
+      pushIfValid(r, c + 1);
+    }
   }
-  return out;
+
+  return moves;
 }
 
 function isInCheck(board, side) {
+  const king = findKing(board, side);
+  if (!king) return true;
   const enemy = side === "r" ? "b" : "r";
-  const king = findGeneral(board, side);
-  if (!king || generalsFacing(board)) return true;
-  for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) {
-    const p = board[r][c];
-    if (p && sideOf(p) === enemy && pseudoMoves(board, r, c).some(m => m.tr === king.r && m.tc === king.c)) return true;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const code = board[r][c];
+      if (!code || code[0] !== enemy) continue;
+      const ms = getPseudoMovesForPiece(board, r, c);
+      for (let i = 0; i < ms.length; i++) {
+        if (ms[i].tr === king.r && ms[i].tc === king.c) return true;
+      }
+    }
   }
   return false;
 }
 
-function allLegalMoves(board, side) {
-  const moves = [];
-  for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) {
-    const p = board[r][c];
-    if (!p || sideOf(p) !== side) continue;
-    for (const m of pseudoMoves(board, r, c)) {
-      const savedSrc = board[m.fr][m.fc], savedDst = board[m.tr][m.tc];
-      board[m.tr][m.tc] = savedSrc; board[m.fr][m.fc] = null;
-      const illegal = isInCheck(board, side);
-      board[m.fr][m.fc] = savedSrc; board[m.tr][m.tc] = savedDst;
-      if (!illegal) moves.push(m);
+function generateLegalMoves(board, side, capturesOnly = false) {
+  const legal = [];
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const code = board[r][c];
+      if (!code || code[0] !== side) continue;
+      const pseudo = getPseudoMovesForPiece(board, r, c);
+      for (let i = 0; i < pseudo.length; i++) {
+        const m = pseudo[i];
+        if (capturesOnly && !m.cap) continue;
+        const savedSrc = board[m.fr][m.fc];
+        const savedDst = board[m.tr][m.tc];
+        board[m.tr][m.tc] = savedSrc;
+        board[m.fr][m.fc] = null;
+        const illegal = isKingFacing(board) || isInCheck(board, side);
+        board[m.fr][m.fc] = savedSrc;
+        board[m.tr][m.tc] = savedDst;
+        if (!illegal) legal.push(m);
+      }
     }
   }
-  return moves.sort((a, b) => b.cap - a.cap);
+  return legal;
 }
 
-function evaluate(board, aiSide) {
-  let score = 0;
-  for (let r = 0; r < 10; r++) for (let c = 0; c < 9; c++) {
-    const p = board[r][c];
-    if (!p) continue;
-    const s = sideOf(p), t = typeOf(p);
-    let v = PIECE_VAL[t];
-    if (t === "P") {
-      const crossed = s === "r" ? r <= 4 : r >= 5;
-      if (crossed) v += 90;
-      const adv = s === "r" ? (9 - r) : r;
-      v += adv * 8;
-    } else if (t === "R") {
-      v += (4 - Math.abs(4 - c)) * 6;
+function evaluateBoard(board, aiSide) {
+  let scoreRed = 0;
+  let scoreBlack = 0;
+
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 9; c++) {
+      const code = board[r][c];
+      if (!code) continue;
+      const side = code[0];
+      const type = code[1];
+      const base = PIECE_VALUE[type] || 0;
+      const pstRow = side === "r" ? PST_RED[type][r] : PST_RED[type][9 - r];
+      const total = base + (pstRow ? pstRow[c] : 0);
+      if (side === "r") scoreRed += total;
+      else scoreBlack += total;
     }
-    score += (s === aiSide ? v : -v);
   }
-  return score;
+
+  return aiSide === "r" ? (scoreRed - scoreBlack) : (scoreBlack - scoreRed);
 }
 
-function search(board, depth, alpha, beta, maximizing, aiSide, deadline) {
-  if (depth === 0 || Date.now() > deadline) return evaluate(board, aiSide);
-  const side = maximizing ? aiSide : (aiSide === "r" ? "b" : "r");
-  const moves = allLegalMoves(board, side);
-  if (!moves.length) return maximizing ? -99999 : 99999;
+function orderMoves(board, moves) {
+  return moves.sort((a, b) => {
+    let sa = 0, sb = 0;
+    if (a.cap) sa += (PIECE_VALUE[a.cap[1]] || 0) * 10 - (PIECE_VALUE[board[a.fr][a.fc][1]] || 0);
+    if (b.cap) sb += (PIECE_VALUE[b.cap[1]] || 0) * 10 - (PIECE_VALUE[board[b.fr][b.fc][1]] || 0);
+    return sb - sa;
+  });
+}
 
+function quiescence(board, turnSide, aiSide, alpha, beta, depth) {
+  if (Date.now() >= searchDeadline) {
+    timeAborted = true;
+    return evaluateBoard(board, aiSide);
+  }
+
+  const standPat = evaluateBoard(board, aiSide);
+  if (depth <= 0) return standPat;
+
+  const maximizing = turnSide === aiSide;
   if (maximizing) {
-    let best = -Infinity;
-    for (const m of moves) {
-      const savedSrc = board[m.fr][m.fc], savedDst = board[m.tr][m.tc];
-      board[m.tr][m.tc] = savedSrc; board[m.fr][m.fc] = null;
-      const val = search(board, depth - 1, alpha, beta, false, aiSide, deadline);
-      board[m.fr][m.fc] = savedSrc; board[m.tr][m.tc] = savedDst;
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+  } else {
+    if (standPat <= alpha) return alpha;
+    if (standPat < beta) beta = standPat;
+  }
+
+  const caps = orderMoves(board, generateLegalMoves(board, turnSide, true));
+  if (!caps.length) return standPat;
+
+  const nextSide = turnSide === "r" ? "b" : "r";
+  if (maximizing) {
+    let best = standPat;
+    for (let i = 0; i < caps.length; i++) {
+      const m = caps[i];
+      const savedSrc = board[m.fr][m.fc];
+      const savedDst = board[m.tr][m.tc];
+      board[m.tr][m.tc] = savedSrc;
+      board[m.fr][m.fc] = null;
+
+      const val = quiescence(board, nextSide, aiSide, alpha, beta, depth - 1);
+
+      board[m.fr][m.fc] = savedSrc;
+      board[m.tr][m.tc] = savedDst;
+      if (timeAborted) return best;
+
       if (val > best) best = val;
-      if (val > alpha) alpha = val;
-      if (beta <= alpha) break;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
     }
     return best;
   } else {
-    let best = Infinity;
-    for (const m of moves) {
-      const savedSrc = board[m.fr][m.fc], savedDst = board[m.tr][m.tc];
-      board[m.tr][m.tc] = savedSrc; board[m.fr][m.fc] = null;
-      const val = search(board, depth - 1, alpha, beta, true, aiSide, deadline);
-      board[m.fr][m.fc] = savedSrc; board[m.tr][m.tc] = savedDst;
+    let best = standPat;
+    for (let i = 0; i < caps.length; i++) {
+      const m = caps[i];
+      const savedSrc = board[m.fr][m.fc];
+      const savedDst = board[m.tr][m.tc];
+      board[m.tr][m.tc] = savedSrc;
+      board[m.fr][m.fc] = null;
+
+      const val = quiescence(board, nextSide, aiSide, alpha, beta, depth - 1);
+
+      board[m.fr][m.fc] = savedSrc;
+      board[m.tr][m.tc] = savedDst;
+      if (timeAborted) return best;
+
       if (val < best) best = val;
-      if (val < beta) beta = val;
-      if (beta <= alpha) break;
+      if (best < beta) beta = best;
+      if (alpha >= beta) break;
     }
     return best;
   }
 }
 
+function alphaBeta(board, depth, turnSide, aiSide, alpha, beta, ply) {
+  if (Date.now() >= searchDeadline) {
+    timeAborted = true;
+    return evaluateBoard(board, aiSide);
+  }
+
+  const key = boardKey(board, turnSide);
+  const cached = tt.get(key);
+  if (cached && cached.depth >= depth) {
+    if (cached.flag === "EXACT") return cached.score;
+    if (cached.flag === "LOWER" && cached.score > alpha) alpha = cached.score;
+    if (cached.flag === "UPPER" && cached.score < beta) beta = cached.score;
+    if (alpha >= beta) return cached.score;
+  }
+
+  const moves = generateLegalMoves(board, turnSide, false);
+  if (!moves.length) {
+    const mateScore = turnSide === aiSide ? (-90000 - ply * 100) : (90000 + ply * 100);
+    return mateScore;
+  }
+
+  if (depth <= 0) {
+    return quiescence(board, turnSide, aiSide, alpha, beta, 4);
+  }
+
+  orderMoves(board, moves);
+  const maximizing = turnSide === aiSide;
+  const nextSide = turnSide === "r" ? "b" : "r";
+  const origAlpha = alpha;
+  const origBeta = beta;
+
+  let bestScore = maximizing ? -Infinity : Infinity;
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    const savedSrc = board[m.fr][m.fc];
+    const savedDst = board[m.tr][m.tc];
+    board[m.tr][m.tc] = savedSrc;
+    board[m.fr][m.fc] = null;
+
+    const score = alphaBeta(board, depth - 1, nextSide, aiSide, alpha, beta, ply + 1);
+
+    board[m.fr][m.fc] = savedSrc;
+    board[m.tr][m.tc] = savedDst;
+    if (timeAborted) return bestScore;
+
+    if (maximizing) {
+      if (score > bestScore) bestScore = score;
+      if (bestScore > alpha) alpha = bestScore;
+    } else {
+      if (score < bestScore) bestScore = score;
+      if (bestScore < beta) beta = bestScore;
+    }
+    if (alpha >= beta) break;
+  }
+
+  if (tt.size > 120000) tt.clear();
+  let flag = "EXACT";
+  if (bestScore <= origAlpha) flag = "UPPER";
+  else if (bestScore >= origBeta) flag = "LOWER";
+  tt.set(key, { depth, score: bestScore, flag });
+
+  return bestScore;
+}
+
 self.onmessage = (e) => {
-  const { board, aiSide, level = 2, hintOnly = false } = e.data;
-  const cfg = LEVEL_CFG[level] || LEVEL_CFG[2];
-  const moves = allLegalMoves(board, aiSide);
-  if (!moves.length) return self.postMessage({ move: null });
+  const { board, aiSide, level = 2, hintOnly = false } = e.data || {};
+  const cfg = LEVEL_CONFIG[Number(level)] || LEVEL_CONFIG[2];
+  const rootMoves = generateLegalMoves(board, aiSide, false);
 
-  const deadline = Date.now() + cfg.timeMs;
-  const scored = [];
-  for (const m of moves) {
-    const copy = board.map(row => row.slice());
-    copy[m.tr][m.tc] = copy[m.fr][m.fc];
-    copy[m.fr][m.fc] = null;
-    const score = search(copy, cfg.maxDepth - 1, -Infinity, Infinity, false, aiSide, deadline);
-    scored.push({ move: m, score });
-    if (Date.now() > deadline && scored.length >= 3) break;
+  if (!rootMoves.length) {
+    self.postMessage({ move: null, score: 0 });
+    return;
   }
 
-  scored.sort((a, b) => b.score - a.score);
-  let chosen = scored[0].move;
+  orderMoves(board, rootMoves);
+  const nextSide = aiSide === "r" ? "b" : "r";
+  const effectiveMaxDepth = hintOnly ? Math.max(cfg.maxDepth, 4) : cfg.maxDepth;
+  const effectiveTimeMs = hintOnly ? Math.max(cfg.timeMs, 1600) : cfg.timeMs;
 
-  if (!hintOnly && Math.random() < cfg.noise) {
-    const pool = scored.slice(0, Math.min(cfg.topK, scored.length));
-    chosen = pool[Math.floor(Math.random() * pool.length)].move;
+  searchDeadline = Date.now() + effectiveTimeMs;
+  timeAborted = false;
+  tt.clear();
+
+  let bestOverallMove = rootMoves[0];
+  let bestOverallScore = -Infinity;
+
+  for (let depth = 1; depth <= effectiveMaxDepth; depth++) {
+    let alpha = -Infinity;
+    const beta = Infinity;
+    let bestMoveAtDepth = null;
+    let bestScoreAtDepth = -Infinity;
+    const scoredList = [];
+
+    for (let i = 0; i < rootMoves.length; i++) {
+      const m = rootMoves[i];
+      const savedSrc = board[m.fr][m.fc];
+      const savedDst = board[m.tr][m.tc];
+      board[m.tr][m.tc] = savedSrc;
+      board[m.fr][m.fc] = null;
+
+      let score = alphaBeta(board, depth - 1, nextSide, aiSide, alpha, beta, 1);
+
+      board[m.fr][m.fc] = savedSrc;
+      board[m.tr][m.tc] = savedDst;
+
+      if (!hintOnly && cfg.noise > 0) {
+        score += (Math.random() * 2 - 1) * cfg.noise;
+      }
+
+      scoredList.push({ move: m, score });
+      if (score > bestScoreAtDepth) {
+        bestScoreAtDepth = score;
+        bestMoveAtDepth = m;
+      }
+      if (score > alpha) alpha = score;
+
+      if (timeAborted && depth > 1) break;
+    }
+
+    if (!timeAborted || depth === 1) {
+      bestOverallMove = bestMoveAtDepth || bestOverallMove;
+      bestOverallScore = bestScoreAtDepth;
+      scoredList.sort((a, b) => b.score - a.score);
+      for (let i = 0; i < scoredList.length; i++) rootMoves[i] = scoredList[i].move;
+    } else {
+      break;
+    }
   }
-  self.postMessage({ move: chosen, score: scored[0].score });
+
+  self.postMessage({
+    move: {
+      fr: bestOverallMove.fr,
+      fc: bestOverallMove.fc,
+      tr: bestOverallMove.tr,
+      tc: bestOverallMove.tc
+    },
+    score: Math.round(bestOverallScore)
+  });
 };
